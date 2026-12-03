@@ -1,0 +1,497 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>RumuRule</title>
+  <link rel="stylesheet" href="css/theme.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/layout.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/dock.css">
+  <link rel="stylesheet" href="css/responsive.css">
+</head>
+<body>
+  <div id="boot" class="boot">
+    <div class="boot-card">
+      <svg class="boot-icon" viewBox="0 0 1024 1024" aria-hidden="true">
+        <defs>
+          <linearGradient id="boot-icon-bg" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#6082a9"/>
+            <stop offset="1" stop-color="#38516a"/>
+          </linearGradient>
+          <g id="boot-glyph" fill="#fff" stroke="#fff" stroke-linecap="round">
+            <circle cx="308" cy="724" r="104" stroke="none"/>
+            <line x1="308" y1="724" x2="447" y2="665" stroke-width="88"/>
+            <line x1="529" y1="443" x2="503" y2="561" stroke-width="86"/>
+            <line x1="718" y1="290" x2="589" y2="343" stroke-width="88"/>
+            <circle cx="718" cy="290" r="98" stroke="none"/>
+          </g>
+        </defs>
+        <rect width="1024" height="1024" rx="228" fill="url(#boot-icon-bg)"/>
+        <use href="#boot-glyph"/>
+      </svg>
+      <span class="boot-name">RumuRule</span>
+      <span class="boot-line" aria-hidden="true"><span></span></span>
+    </div>
+  </div>
+
+  <main class="app">
+    <header class="topbar">
+      <div class="brand">
+        <img class="mark" src="icon.png" alt="">
+        <span>RumuRule</span>
+      </div>
+      <span class="badge" id="state" data-state="offline" data-i18n="state.offline">offline</span>
+    </header>
+
+    <section id="view-home" class="view">
+      <div class="card">
+        <div class="row between">
+          <h2 data-i18n="home.title">Connection</h2>
+          <span id="home-state" class="badge" data-state="offline" data-i18n="state.offline">offline</span>
+        </div>
+        <div class="home-body">
+          <span id="home-server" class="home-server" data-i18n="home.noServer">No server selected</span>
+          <span id="home-meta" class="muted" data-i18n="home.addSubscription">Add a subscription in the Servers tab.</span>
+          <span id="home-uptime" class="home-uptime" hidden>00:00:00</span>
+          <span id="home-wave" class="home-wave" data-phase="idle" hidden
+            role="progressbar" data-i18n-aria="home.connectingAria" aria-label="Connecting" aria-valuemin="0" aria-valuemax="100">
+            <span class="wave-track" aria-hidden="true"></span>
+            <svg class="wave-path" viewBox="0 0 320 16" preserveAspectRatio="none" aria-hidden="true">
+              <path pathLength="1" fill="none"></path>
+            </svg>
+            <span class="wave-stop" aria-hidden="true"></span>
+          </span>
+        </div>
+        <div id="home-error" class="home-error" role="alert" hidden>
+          <svg class="home-error-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 2 1 21h22L12 2Zm1 17h-2v-2h2v2Zm0-4h-2v-5h2v5Z"/>
+          </svg>
+          <div class="home-error-body">
+            <span class="home-error-title" data-i18n="home.couldNotConnect">Could not connect</span>
+            <span id="home-error-reason" class="home-error-reason"></span>
+          </div>
+          <button id="home-error-dismiss" class="icon-button" type="button" data-i18n-aria="home.dismiss" aria-label="Dismiss">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12 19 6.4Z"/>
+            </svg>
+          </button>
+        </div>
+        <button id="home-connect" class="filled home-connect" type="button" data-i18n="home.connect">Connect</button>
+        <p id="home-endpoint" class="muted home-endpoint" data-i18n-html="home.localProxy" hidden>
+          Local proxy: SOCKS 127.0.0.1:10808<br>HTTP 127.0.0.1:10809
+        </p>
+      </div>
+    </section>
+
+    <section id="view-servers" class="view" data-active="true">
+      <div class="card">
+        <div class="row between">
+          <h2 data-i18n="servers.title">Servers</h2>
+          <span id="count" class="muted">0 saved</span>
+        </div>
+        <div id="servers" class="groups"></div>
+        <p id="servers-empty" class="muted empty" data-i18n="servers.empty">No servers yet – add a link or a subscription.</p>
+        <div class="divider"></div>
+        <div id="add-source" class="inline">
+          <input id="sub-url" type="text" spellcheck="false"
+            data-i18n-placeholder="servers.placeholder"
+            placeholder="https://…/subscription or vless://…">
+          <button id="add-sub" class="tonal" type="button" data-i18n="servers.add">Add</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-settings" class="view">
+      <div class="card">
+        <div class="row between">
+          <h2 data-i18n="settings.title">Settings</h2>
+          <span class="muted" data-i18n="settings.subtitle">device &amp; network</span>
+        </div>
+        <div class="field">
+          <span class="field-label" data-i18n="settings.theme">Theme</span>
+          <div id="theme-switch" class="segmented segmented-3" role="radiogroup"
+            data-i18n-aria="settings.theme" aria-label="Theme">
+            <span class="segment-pill" aria-hidden="true"></span>
+            <button class="segment" type="button" role="radio" data-theme="system"
+              aria-checked="true" data-i18n="theme.system">System</button>
+            <button class="segment" type="button" role="radio" data-theme="light"
+              aria-checked="false" data-i18n="theme.light">Light</button>
+            <button class="segment" type="button" role="radio" data-theme="dark"
+              aria-checked="false" data-i18n="theme.dark">Dark</button>
+          </div>
+        </div>
+        <div class="field">
+          <span class="field-label" data-i18n="settings.language">Language</span>
+          <div class="popup-select">
+            <select id="locale-select" class="popup-native" tabindex="-1" aria-hidden="true">
+              <option value="ru">Русский</option>
+              <option value="en">English</option>
+            </select>
+            <button id="locale-trigger" class="popup-trigger" type="button"
+              aria-haspopup="listbox" aria-expanded="false" data-i18n-aria="settings.language">
+              <span class="popup-label"></span>
+              <svg class="popup-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M6 9l6 6 6-6"></path>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div class="divider"></div>
+        <div class="row between tun-only">
+          <h3 class="section-title" data-i18n="settings.tunnel">Tunnel</h3>
+          <span class="status-line">
+            <span id="tun-status" class="muted" data-i18n="settings.checking">checking…</span>
+            <span id="tun-info" class="hint" hidden>i</span>
+          </span>
+        </div>
+        <label class="switch tun-only">
+          <span class="item-main">
+            <span class="item-title"><span data-i18n="settings.tun">TUN</span><span
+              class="hint" data-i18n-title="settings.tunHint"
+              title="Route every application through the server.">i</span></span>
+          </span>
+          <input id="tun-toggle" type="checkbox">
+        </label>
+        <div class="switch">
+          <span class="item-main">
+            <span class="item-title-row">
+              <span class="item-title" data-i18n="settings.health">Server health</span>
+              <span class="hint" data-i18n-title="settings.healthHint"
+                title="Probe every server through the tunnel with the current split rules. The marks appear in Servers.">i</span>
+            </span>
+          </span>
+          <button id="check-all" class="tonal icon-only" type="button"
+            data-i18n-aria="settings.checkAll" data-i18n-title="settings.checkAll"
+            aria-label="Check all" title="Check all">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 11a8 8 0 1 0-2.3 5.7"></path>
+              <path d="M20 5v6h-6"></path>
+            </svg>
+          </button>
+        </div>
+        <div class="divider tun-only"></div>
+        <label class="switch tun-only">
+          <span class="item-main">
+            <span class="item-title"><span data-i18n="settings.systemProxy">System proxy</span><span
+              class="hint" data-i18n-title="settings.systemProxyHint"
+              title="Point desktop apps at 127.0.0.1:10809 while connected.">i</span></span>
+          </span>
+          <input id="proxy-toggle" type="checkbox">
+        </label>
+        <p class="muted tun-only" data-i18n="settings.restored">Previous settings are restored on disconnect.</p>
+        <div class="divider"></div>
+        <label class="switch">
+          <span class="item-main">
+            <span class="item-title"><span data-i18n="settings.showAddresses">Show server addresses</span><span
+              class="hint" data-i18n-title="settings.showAddressesHint"
+              title="Reveal IP endpoints in the list and on the status tab.">i</span></span>
+          </span>
+          <input id="show-ip-toggle" type="checkbox">
+        </label>
+        <div class="divider"></div>
+        <label class="switch">
+          <span class="item-main">
+            <span class="item-title-row">
+              <span class="item-title" data-i18n="settings.developer">Developer mode</span>
+              <span class="hint" data-i18n-title="settings.developerHint"
+                title="Show local proxy endpoints and other diagnostics for checking the tunnel.">i</span>
+            </span>
+          </span>
+          <input id="developer-toggle" type="checkbox">
+        </label>
+        <p id="developer-note" class="muted" data-i18n="settings.developerNote" hidden>
+          Diagnostics such as the local proxy endpoints are visible.
+        </p>
+        <div class="divider"></div>
+        <div id="split-block" class="collapse">
+          <button id="split-toggle" class="group-toggle" type="button" aria-expanded="true">
+            <span class="group-chevron">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <path d="M6 9l6 6 6-6"></path>
+              </svg>
+            </span>
+            <span class="group-title" data-i18n="settings.split">Split tunneling</span>
+            <span class="hint" data-i18n-title="settings.splitHint"
+              title="Applied to the next connection. geosite:, geoip:, full:, domain: and regexp: are native matchers.">i</span>
+            <span id="split-state" class="group-count">off</span>
+          </button>
+          <div class="collapse-body">
+            <div class="collapse-inner">
+            <div class="field">
+              <span class="field-label" data-i18n="settings.mode">Mode</span>
+              <div class="popup-select">
+                <select id="split-mode" class="popup-native" tabindex="-1" aria-hidden="true">
+                  <option value="off" data-i18n="settings.splitOff">Off – everything through the tunnel</option>
+                  <option value="bypass" data-i18n="settings.splitBypass">Bypass – the list skips the tunnel</option>
+                  <option value="only" data-i18n="settings.splitOnly">Only – the list uses the tunnel</option>
+                </select>
+                <button id="split-mode-trigger" class="popup-trigger" type="button"
+                  aria-haspopup="listbox" aria-expanded="false" data-i18n-aria="settings.mode">
+                  <span class="popup-label"></span>
+                  <svg class="popup-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M6 9l6 6 6-6"></path>
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div id="split-fields" class="field">
+              <label class="field">
+                <span class="field-label" data-i18n="settings.splitEntries">Domains, IPs and subnets</span>
+                <textarea id="split-entries" rows="4" spellcheck="false"
+                  data-i18n-placeholder="settings.splitPlaceholder"
+                  placeholder="one entry per line&#10;example.com&#10;10.0.0.0/8&#10;geosite:category-ru"></textarea>
+              </label>
+              <div class="inline">
+                <button id="split-preset-ru" class="tonal" type="button" data-i18n="settings.presetRu">Russia direct</button>
+                <button id="split-preset-private" class="tonal" type="button" data-i18n="settings.presetPrivate">
+                  Private networks
+                </button>
+              </div>
+            </div>
+            </div>
+          </div>
+        </div>
+        <div class="divider"></div>
+        <div class="apps-row">
+          <button id="open-apps" class="nav-row" type="button">
+            <span class="item-main">
+              <span class="item-title" data-i18n="settings.apps">Apps</span>
+              <span class="muted" data-i18n="settings.appsHint">Which apps use the tunnel</span>
+            </span>
+            <svg class="nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 6l6 6-6 6"></path>
+            </svg>
+          </button>
+          <div class="divider"></div>
+        </div>
+        <div id="ping-block" class="collapse">
+          <button id="ping-toggle" class="group-toggle" type="button" aria-expanded="true">
+            <span class="group-chevron">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <path d="M6 9l6 6 6-6"></path>
+              </svg>
+            </span>
+            <span class="group-title" data-i18n="settings.ping">Ping</span>
+            <span id="ping-summary" class="group-count">TCP</span>
+          </button>
+          <div id="ping-body" class="collapse-body">
+            <div class="collapse-inner">
+            <div class="choices" role="radiogroup" data-i18n-aria="settings.pingMethod" aria-label="Ping method">
+              <label class="choice">
+                <input type="radio" name="ping-kind" value="proxy">
+                <span class="item-main">
+                  <span class="item-title" data-i18n="settings.pingProxy">Via proxy</span>
+                  <span class="muted" data-i18n="settings.pingProxyHint">Download the test URL through the server.</span>
+                </span>
+              </label>
+              <label class="choice">
+                <input type="radio" name="ping-kind" value="tcp">
+                <span class="item-main">
+                  <span class="item-title">TCP</span>
+                  <span class="muted" data-i18n="settings.pingTcpHint">Direct TCP handshake with the server port.</span>
+                </span>
+              </label>
+              <label class="choice">
+                <input type="radio" name="ping-kind" value="icmp">
+                <span class="item-main">
+                  <span class="item-title">ICMP</span>
+                  <span class="muted" data-i18n="settings.pingIcmpHint">System ping to the server host.</span>
+                </span>
+              </label>
+            </div>
+            <div id="ping-proxy" class="ping-extra" hidden>
+              <div class="field">
+                <span class="field-label" data-i18n="settings.pingMode">Mode</span>
+                <div class="popup-select">
+                  <select id="ping-mode" class="popup-native" tabindex="-1" aria-hidden="true">
+                    <option value="default" data-i18n="settings.pingDefault">Default</option>
+                    <option value="double" data-i18n="settings.pingDouble">Double</option>
+                    <option value="keepalive" data-i18n="settings.pingKeepalive">Keep-alive</option>
+                  </select>
+                  <button id="ping-mode-trigger" class="popup-trigger" type="button"
+                    aria-haspopup="listbox" aria-expanded="false" data-i18n-aria="settings.pingMode">
+                    <span class="popup-label"></span>
+                    <svg class="popup-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M6 9l6 6 6-6"></path>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+              <label class="field">
+                <span class="field-label" data-i18n="settings.testUrl">Test URL</span>
+                <input id="ping-url" type="url" spellcheck="false"
+                  placeholder="https://www.gstatic.com/generate_204">
+              </label>
+            </div>
+            </div>
+          </div>
+        </div>
+        <div class="divider"></div>
+        <div class="row between">
+          <h3 class="section-title" data-i18n="settings.core">Core</h3>
+          <span id="core-version" class="muted">checking…</span>
+        </div>
+        <div class="divider"></div>
+        <button id="open-about" class="nav-row" type="button">
+          <span class="item-main">
+            <span class="item-title" data-i18n="settings.about">About</span>
+            <span class="muted" data-i18n="settings.aboutHint">Version and device details</span>
+          </span>
+          <svg class="nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 6l6 6-6 6"></path>
+          </svg>
+        </button>
+      </div>
+    </section>
+
+    <section id="view-logs" class="view">
+      <div class="card logs">
+        <div class="row between">
+          <h2 data-i18n="logs.title">Xray log</h2>
+          <span id="ports" class="muted" data-i18n="logs.ports">socks 10808 · http 10809</span>
+        </div>
+        <pre id="log" aria-live="polite"></pre>
+      </div>
+    </section>
+  </main>
+
+  <nav class="dock" role="tablist" data-i18n-aria="dock.label" aria-label="Sections">
+    <span class="dock-pill" aria-hidden="true" hidden></span>
+    <button class="tab" type="button" role="tab" data-tab="home"
+      aria-controls="view-home" aria-selected="false">
+      <span class="tab-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+          stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3v9"></path>
+          <path d="M7.5 6a8 8 0 1 0 9 0"></path>
+        </svg>
+      </span>
+      <span data-i18n="dock.connect">Connect</span>
+    </button>
+
+    <button class="tab" type="button" role="tab" data-tab="servers"
+      aria-controls="view-servers" aria-selected="true">
+      <span class="tab-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+          stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="4" width="16" height="6" rx="2"></rect>
+          <rect x="4" y="14" width="16" height="6" rx="2"></rect>
+          <path d="M8 7h.01M8 17h.01"></path>
+        </svg>
+      </span>
+      <span data-i18n="dock.servers">Servers</span>
+    </button>
+
+    <button class="tab" type="button" role="tab" data-tab="settings"
+      aria-controls="view-settings" aria-selected="false">
+      <span class="tab-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+          stroke-linecap="round" stroke-linejoin="round">
+          <path d="M5 7h9M18 7h1M5 17h1M10 17h9"></path>
+          <circle cx="16" cy="7" r="2"></circle>
+          <circle cx="8" cy="17" r="2"></circle>
+        </svg>
+      </span>
+      <span data-i18n="dock.settings">Settings</span>
+    </button>
+
+    <button class="tab" type="button" role="tab" data-tab="logs"
+      aria-controls="view-logs" aria-selected="false">
+      <span class="tab-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+          stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3.5" y="4.5" width="17" height="15" rx="3"></rect>
+          <path d="M7 10l2.5 2L7 14M12 15h5"></path>
+        </svg>
+      </span>
+      <span data-i18n="dock.logs">Logs</span>
+    </button>
+  </nav>
+
+  <div id="subpage-scrim" class="subpage-scrim" hidden></div>
+  <section id="subpage" class="subpage" hidden aria-hidden="true" aria-labelledby="subpage-title">
+    <header class="subpage-bar">
+      <button id="subpage-back" class="icon-button subpage-back" type="button"
+        data-i18n-aria="subpage.back" aria-label="Back">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <path d="M19 12H5"></path>
+          <path d="M11 18l-6-6 6-6"></path>
+        </svg>
+      </button>
+      <h2 id="subpage-title"></h2>
+    </header>
+    <div id="subpage-body" class="subpage-body"></div>
+  </section>
+
+  <div id="menu" class="menu" role="menu" hidden></div>
+
+  <div id="welcome" class="welcome" hidden>
+    <div class="welcome-card" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+      <img class="welcome-mark" src="icon.png" alt="">
+      <h2 id="welcome-title" data-i18n="welcome.title">Hello</h2>
+      <p class="muted" data-i18n="welcome.text">
+        The tunnel needs admin rights; the window itself does not. Set it up
+        once and connecting never asks for a password again.
+      </p>
+      <ul class="welcome-list">
+        <li data-i18n-html="welcome.oneTime"><strong>One time.</strong> The helper, the polkit action and a rule
+          for your user are installed together.</li>
+        <li data-i18n-html="welcome.separate"><strong>Still separate.</strong> Only the tunnel helper runs as
+          root; the interface stays yours.</li>
+        <li data-i18n-html="welcome.reversible"><strong>Reversible.</strong> Delete two files from
+          /usr/lib/rumurule and /usr/share/polkit-1 to undo it.</li>
+      </ul>
+      <p id="welcome-status" class="muted"></p>
+      <div class="welcome-actions">
+        <button id="welcome-later" class="text" type="button" data-i18n="welcome.later">Later</button>
+        <button id="welcome-setup" class="filled" type="button" data-i18n="welcome.setup">Set up once</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="check-overlay" class="check-overlay" hidden>
+    <div class="check-card" role="status" aria-live="polite">
+      <span class="check-spinner" aria-hidden="true">
+        <svg viewBox="0 0 48 48">
+          <g class="indicator-rotor">
+            <path class="indicator-shape"></path>
+          </g>
+        </svg>
+      </span>
+      <span class="check-text">
+        <span class="check-title" data-i18n="check.overlay">Checking servers</span>
+        <span id="check-count" class="muted"></span>
+      </span>
+    </div>
+  </div>
+
+  <div id="modal" class="modal" hidden>
+    <form id="modal-form" class="dialog" autocomplete="off">
+      <h2 id="modal-title">Rename</h2>
+      <label class="field">
+        <span class="field-label" id="modal-label" data-i18n="modal.name">Name</span>
+        <input id="modal-input" type="text" spellcheck="false">
+      </label>
+      <div class="dialog-actions">
+        <button id="modal-cancel" class="text" type="button" data-i18n="modal.cancel">Cancel</button>
+        <button class="tonal" type="submit" data-i18n="modal.save">Save</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="notice" class="notice" role="status" data-visible="false"></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

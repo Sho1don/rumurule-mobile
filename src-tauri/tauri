@@ -1,0 +1,7 @@
+#!/usr/bin/env node
+// Gradle's rust task runs `node tauri android android-studio-script` from this
+// directory, so the CLI has to be reachable here as a node script.
+const { spawnSync } = require("node:child_process");
+
+const result = spawnSync("tauri", process.argv.slice(2), { stdio: "inherit" });
+process.exit(result.status === null ? 1 : result.status);

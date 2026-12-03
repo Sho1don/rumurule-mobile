@@ -1,0 +1,219 @@
+package slop.rumurule
+
+import android.app.Activity
+import android.app.WallpaperManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.net.Uri
+import android.net.VpnService
+import android.os.Build
+import android.os.SystemClock
+import app.tauri.annotation.Command
+import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSArray
+import app.tauri.plugin.JSObject
+import app.tauri.plugin.Plugin
+import androidx.core.view.WindowInsetsControllerCompat
+import app.tauri.plugin.PluginManager
+import android.util.Base64
+import java.io.ByteArrayOutputStream
+
+/**
+ * Bridge between the Rust connection flow and [RumuVpnService].
+ *
+ * The first session needs the system consent dialog; the answer arrives
+ * asynchronously, so the command resolves once the user has replied.
+ */
+class VpnPlugin(private val host: Activity) : Plugin(host) {
+  private fun activity(): Activity = PluginManager.activity ?: host
+
+  private companion object {
+    /** How long the interface gets to come up before the connect fails. */
+    const val INTERFACE_TIMEOUT_MS = 5000L
+    const val INTERFACE_POLL_MS = 20L
+  }
+
+  @Command
+  fun start(invoke: Invoke) {
+    val activity = activity()
+    val consent = VpnService.prepare(activity)
+    if (consent == null) {
+      open(activity, invoke)
+      return
+    }
+    PluginManager.startActivityForResult(consent) { result ->
+      if (result.resultCode == Activity.RESULT_OK) {
+        open(activity, invoke)
+      } else {
+        invoke.reject("vpn consent denied")
+      }
+    }
+  }
+
+  /**
+   * Start the service and answer with the interface descriptor the bridge
+   * reads. The service establishes the interface on the main thread, which is
+   * exactly the thread this command runs on, so the wait has to happen
+   * elsewhere or the interface would never come up.
+   */
+  private fun open(activity: Activity, invoke: Invoke) {
+    RumuVpnService.start(activity)
+    Thread {
+      val deadline = SystemClock.uptimeMillis() + INTERFACE_TIMEOUT_MS
+      var fd: Int? = null
+      while (fd == null && SystemClock.uptimeMillis() < deadline) {
+        fd = RumuVpnService.fd()
+        if (fd == null) SystemClock.sleep(INTERFACE_POLL_MS)
+      }
+      val descriptor = fd
+      activity.runOnUiThread {
+        if (descriptor != null) {
+          invoke.resolve(JSObject().put("fd", descriptor))
+        } else {
+          invoke.reject("vpn interface did not come up")
+        }
+      }
+    }.start()
+  }
+
+  /** Launchable apps, which is the list the per-app filter shows. */
+  @Command
+  fun apps(invoke: Invoke) {
+    val activity = activity()
+    val manager = activity.packageManager
+    val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    val seen = HashSet<String>()
+    val entries = manager.queryIntentActivities(intent, 0)
+      .mapNotNull { info ->
+        val packageName = info.activityInfo.packageName
+        if (!seen.add(packageName)) null
+        else Triple(packageName, info.loadLabel(manager).toString(), iconData(info, manager))
+      }
+      .sortedBy { it.second.lowercase() }
+    val list = JSArray()
+    for ((packageName, label, icon) in entries) {
+      list.put(
+        JSObject()
+          .put("package", packageName)
+          .put("label", label)
+          .put("icon", icon ?: ""),
+      )
+    }
+    invoke.resolve(JSObject().put("apps", list))
+  }
+
+  /** The wallpaper-derived accent and the current night mode. */
+  @Command
+  fun theme(invoke: Invoke) {
+    val activity = activity()
+    val dark =
+      (activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+        Configuration.UI_MODE_NIGHT_YES
+    invoke.resolve(JSObject().put("accent", systemAccent(activity)).put("dark", dark))
+  }
+
+  /**
+   * Material You accent: the system tonal palette follows the wallpaper and the
+   * user's theme, unlike a fixed brand colour. Older releases fall back to the
+   * wallpaper's own primary colour.
+   */
+  private fun systemAccent(activity: Activity): String {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      for (tone in intArrayOf(android.R.color.system_accent1_500, android.R.color.system_accent1_600)) {
+        try {
+          return hex(activity.getColor(tone))
+        } catch (_: Throwable) {
+          // The overlay may not provide this tone; try the next one.
+        }
+      }
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+      try {
+        val colors = WallpaperManager.getInstance(activity)
+          .getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
+        val color = colors?.primaryColor ?: colors?.secondaryColor
+        if (color != null) return hex(color.toArgb())
+      } catch (_: Throwable) {
+        // Wallpaper access is optional.
+      }
+    }
+    return "#4f6d8f"
+  }
+
+  private fun hex(color: Int): String = String.format("#%06x", 0xFFFFFF and color)
+
+  /** Model and OS version for the About screen. */
+  @Command
+  fun device(invoke: Invoke) {
+    invoke.resolve(
+      JSObject()
+        .put("manufacturer", Build.MANUFACTURER)
+        .put("model", Build.MODEL)
+        .put("release", Build.VERSION.RELEASE)
+        .put("sdk", Build.VERSION.SDK_INT),
+    )
+  }
+
+  /** Keeps status and navigation bar icons readable in either app theme. */
+  @Command
+  fun bars(invoke: Invoke) {
+    val args = invoke.parseArgs(BarsArgs::class.java)
+    val window = activity().window
+    val controller = WindowInsetsControllerCompat(window, window.decorView)
+    controller.isAppearanceLightStatusBars = !args.dark
+    controller.isAppearanceLightNavigationBars = !args.dark
+    invoke.resolve()
+  }
+
+  /** Opens provider links outside the app, where they belong. */
+  @Command
+  fun open(invoke: Invoke) {
+    val args = invoke.parseArgs(OpenArgs::class.java)
+    val url = args.url.trim()
+    if (!url.startsWith("https://") && !url.startsWith("http://") && !url.startsWith("tg://")) {
+      invoke.reject("unsupported link")
+      return
+    }
+    try {
+      val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      activity().startActivity(intent)
+      invoke.resolve()
+    } catch (error: Throwable) {
+      invoke.reject(error.message ?: "no app handles this link")
+    }
+  }
+
+  /** A small PNG of the launcher icon, ready for an <img> data URL. */
+  private fun iconData(info: ResolveInfo, manager: PackageManager): String? =
+    try {
+      val drawable = info.loadIcon(manager)
+      val size = 96
+      val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+      val canvas = Canvas(bitmap)
+      drawable.setBounds(0, 0, size, size)
+      drawable.draw(canvas)
+      val bytes = ByteArrayOutputStream()
+      bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes)
+      Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
+    } catch (_: Throwable) {
+      null
+    }
+
+  @Command
+  fun stop(invoke: Invoke) {
+    android.util.Log.i("RumuRule", "vpn stop")
+    RumuVpnService.stop(activity())
+    invoke.resolve()
+  }
+}
+
+/** Arguments for [VpnPlugin.open]. */
+data class OpenArgs(val url: String = "")
+
+/** Arguments for [VpnPlugin.bars]. */
+data class BarsArgs(val dark: Boolean = false)
