@@ -10,9 +10,25 @@ import org.json.JSONObject
  * Android service to the same core and userspace bridge the window uses.
  */
 object NativeSession {
-  init {
-    System.loadLibrary("rumurule")
+  @Volatile private var loaded = false
+  @Volatile private var failure: Throwable? = null
+
+  /** Load the JNI library on first use so a broken or missing build cannot crash a service while it initializes. */
+  @Synchronized
+  private fun load(): Boolean {
+    if (loaded) return true
+    if (failure != null) return false
+    return try {
+      System.loadLibrary("rumurule")
+      loaded = true
+      true
+    } catch (error: Throwable) {
+      failure = error
+      false
+    }
   }
+
+  private fun loadError(): String = failure?.message ?: "native library is not loaded"
 
   @JvmStatic
   external fun start(dataDir: String, nativeLibDir: String, fd: Int): String
@@ -66,29 +82,31 @@ object NativeSession {
     }
   }
 
-  fun readStatus(): State = State.parse(status())
+  fun readStatus(): State =
+    try {
+      if (!load()) State(false, false, null, null, null, loadError())
+      else State.parse(status())
+    } catch (error: Throwable) {
+      State(false, false, null, null, null, error.message)
+    }
 
-  fun readPrepared(dataDir: String): State = State.parse(prepared(dataDir))
+  fun readPrepared(dataDir: String): State =
+    try {
+      if (!load()) State(false, false, null, null, null, loadError())
+      else State.parse(prepared(dataDir))
+    } catch (error: Throwable) {
+      State(false, false, null, null, null, error.message)
+    }
 
   /** Never let a missing or broken native library take down a service. */
-  fun statusSafe(): State =
-    try {
-      readStatus()
-    } catch (error: Throwable) {
-      State(false, false, null, null, null, error.message)
-    }
+  fun statusSafe(): State = readStatus()
 
-  fun preparedSafe(dataDir: String): State =
-    try {
-      readPrepared(dataDir)
-    } catch (error: Throwable) {
-      State(false, false, null, null, null, error.message)
-    }
+  fun preparedSafe(dataDir: String): State = readPrepared(dataDir)
 
   /** Stop a session owned by the window; false when its runtime is gone. */
   fun stopWindowSafe(): Boolean =
     try {
-      State.parse(stopWindow()).ok
+      if (!load()) false else State.parse(stopWindow()).ok
     } catch (error: Throwable) {
       Log.e("RumuRule", "tile: stopWindow failed", error)
       false

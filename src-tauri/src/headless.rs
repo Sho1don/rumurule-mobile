@@ -284,7 +284,15 @@ pub fn status() -> HeadlessStatus {
         };
     }
 
-    let session = slot.as_ref().expect("checked above");
+    let Some(session) = slot.as_ref() else {
+        return HeadlessStatus {
+            running: false,
+            pid: None,
+            since: None,
+            id: None,
+            name: None,
+        };
+    };
     HeadlessStatus {
         running: true,
         pid: Some(session.child.id()),

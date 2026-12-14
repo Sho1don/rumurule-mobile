@@ -70,7 +70,7 @@ mod android {
     /// Copy the geo data out of the package once and export the two paths the core reads.
     pub fn prepare(app: &tauri::AppHandle) {
         let Some(lib) = native_lib_dir() else {
-            eprintln!("[android] native library directory not found");
+            log::error!("[android] native library directory not found");
             return;
         };
         let binary = lib.join("libxray.so");
@@ -91,7 +91,7 @@ mod android {
                         continue;
                     }
                     if let Err(error) = fs::copy(lib.join(source), &target) {
-                        eprintln!("[android] {source}: {error}");
+                        log::error!("[android] {source}: {error}");
                     }
                 }
             }

@@ -1615,7 +1615,8 @@ html[data-motion="reduced"] .home-wave[data-live="true"] .wave-path path {
 }
 
 body.mobile .apps-row {
-  display: block;
+  /* Let the row and its divider sit in the card grid like the About row, so both match in spacing and width. */
+  display: contents;
 }
 
 .nav-row {
@@ -1878,6 +1879,135 @@ body.mobile .apps-row {
   color: var(--md-on-surface-variant);
   font-size: 0.9rem;
   line-height: 1.45;
+}
+
+/* Loading the installed apps takes a few seconds on a full phone: a spinner plus rows shaped like the list that replaces them. */
+.apps-loading {
+  display: grid;
+  gap: 14px;
+}
+
+.apps-loading-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 4px;
+  color: var(--md-on-surface-variant);
+  font-size: 0.9rem;
+}
+
+.apps-spinner {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border: 3px solid var(--md-surface-container-high);
+  border-top-color: var(--md-primary);
+  border-radius: 50%;
+  animation: apps-spin 0.8s linear infinite;
+}
+
+@keyframes apps-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.apps-skeleton {
+  position: relative;
+  overflow: hidden;
+}
+
+.app-skeleton-row {
+  pointer-events: none;
+}
+
+.sk-tile {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  background: var(--md-surface-container-high);
+  animation: sk-pulse 1.4s ease-in-out infinite;
+}
+
+.sk-lines {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 7px;
+}
+
+.sk-line {
+  height: 10px;
+  border-radius: 6px;
+  background: var(--md-surface-container-high);
+  animation: sk-pulse 1.4s ease-in-out infinite;
+}
+
+.sk-name {
+  width: 46%;
+}
+
+.sk-pkg {
+  width: 64%;
+  height: 8px;
+  animation-delay: 120ms;
+}
+
+.sk-check {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--md-outline);
+  border-radius: 7px;
+  opacity: 0.5;
+}
+
+.apps-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--md-outline), transparent);
+  opacity: 0.16;
+  transform: translateX(-100%);
+  animation: apps-shimmer 1.3s ease-in-out infinite;
+}
+
+@keyframes sk-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@keyframes apps-shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+.app-choices:not(.apps-skeleton) .app-choice {
+  animation: app-row-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(var(--i, 0) * 22ms);
+}
+
+@keyframes app-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .apps-spinner,
+  .apps-skeleton::after,
+  .sk-tile,
+  .sk-line,
+  .app-choices:not(.apps-skeleton) .app-choice {
+    animation: none;
+  }
 }
 
 .apps-search {

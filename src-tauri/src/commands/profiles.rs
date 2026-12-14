@@ -332,13 +332,18 @@ pub fn connect_entry(
     let status = {
         let _ = snapshot.tunnel_mode;
         let status = xray.start_config(&app, &rumurule_core::config::proxy_config(&config))?;
-        // The core is up: let Android capture traffic into the interface and hand the fd to the userspace bridge, and report a refused consent or a bridge that dies, or the tunnel is simply gone.
+        // The core is up: let Android capture traffic into the interface and hand the fd to the userspace bridge. A refused consent or a bridge that fails to start must fail the connect and leave nothing running, or the window would report a tunnel that does not exist.
         let opened = crate::vpn::start(&app).and_then(|fd| {
             crate::bridge::start(app.clone(), fd, crate::bridge::MTU)
                 .inspect_err(|_| crate::vpn::stop(&app))
         });
         if let Err(error) = opened {
+            crate::bridge::stop();
+            crate::vpn::stop(&app);
+            let _ = xray.stop();
             let _ = app.emit(LOG_EVENT, format!("vpn: {error}"));
+            emit_progress(&app, 0.0, "failed");
+            return Err(error);
         }
         status
     };

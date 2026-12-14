@@ -15,7 +15,7 @@ pub struct AppEntry {
 
 #[cfg(target_os = "android")]
 #[tauri::command]
-pub fn apps_list(app: tauri::AppHandle) -> Result<Vec<AppEntry>, String> {
+pub async fn apps_list(app: tauri::AppHandle) -> Result<Vec<AppEntry>, String> {
     crate::vpn::apps(&app)
 }
 

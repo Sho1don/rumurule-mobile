@@ -85,25 +85,28 @@ class VpnPlugin(private val host: Activity) : Plugin(host) {
   fun apps(invoke: Invoke) {
     val activity = activity()
     val manager = activity.packageManager
-    val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-    val seen = HashSet<String>()
-    val entries = manager.queryIntentActivities(intent, 0)
-      .mapNotNull { info ->
-        val packageName = info.activityInfo.packageName
-        if (!seen.add(packageName)) null
-        else Triple(packageName, info.loadLabel(manager).toString(), iconData(info, manager))
+    // Reading every launcher icon and encoding it takes seconds on a full phone; keep it off the UI thread so the page can open and show its loader instead of freezing.
+    Thread {
+      val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+      val seen = HashSet<String>()
+      val entries = manager.queryIntentActivities(intent, 0)
+        .mapNotNull { info ->
+          val packageName = info.activityInfo.packageName
+          if (!seen.add(packageName)) null
+          else Triple(packageName, info.loadLabel(manager).toString(), iconData(info, manager))
+        }
+        .sortedBy { it.second.lowercase() }
+      val list = JSArray()
+      for ((packageName, label, icon) in entries) {
+        list.put(
+          JSObject()
+            .put("package", packageName)
+            .put("label", label)
+            .put("icon", icon ?: ""),
+        )
       }
-      .sortedBy { it.second.lowercase() }
-    val list = JSArray()
-    for ((packageName, label, icon) in entries) {
-      list.put(
-        JSObject()
-          .put("package", packageName)
-          .put("label", label)
-          .put("icon", icon ?: ""),
-      )
-    }
-    invoke.resolve(JSObject().put("apps", list))
+      activity.runOnUiThread { invoke.resolve(JSObject().put("apps", list)) }
+    }.start()
   }
 
   /** The wallpaper-derived accent and the current night mode. */
@@ -206,7 +209,6 @@ class VpnPlugin(private val host: Activity) : Plugin(host) {
 
   @Command
   fun stop(invoke: Invoke) {
-    android.util.Log.i("RumuRule", "vpn stop")
     RumuVpnService.stop(activity())
     invoke.resolve()
   }

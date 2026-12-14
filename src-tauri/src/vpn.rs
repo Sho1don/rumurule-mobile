@@ -35,7 +35,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
         .build()
 }
 
-// TODO: apps that check for a VPN interface still find one; hiding it needs root.
+// Without root, apps that look for a VPN interface still find one; hiding it would need root.
 /// Opens the interface, asking for consent on first use; returns a duplicate of the descriptor, which the caller owns and the bridge closes.
 #[cfg(target_os = "android")]
 pub fn start(app: &AppHandle) -> Result<i32, String> {
@@ -53,8 +53,8 @@ pub fn stop(app: &AppHandle) {
         .0
         .run_mobile_plugin::<serde_json::Value>("stop", ())
     {
-        Ok(_) => eprintln!("[vpn] stop requested"),
-        Err(error) => eprintln!("[vpn] stop failed: {error}"),
+        Ok(_) => log::info!("[vpn] stop requested"),
+        Err(error) => log::error!("[vpn] stop failed: {error}"),
     }
 }
 

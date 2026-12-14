@@ -40,7 +40,17 @@ class RumuVpnService : VpnService() {
 
   /** True while the tile, rather than the window, owns the session. */
   @Volatile private var tileSession = false
+
+  /** Bumped whenever the owner changes or a session stops, so threads from an older session can tell they are stale. */
+  @Volatile private var generation = 0
   private var monitor: Thread? = null
+
+  /** Invalidate the current session's start/monitor threads; sleepers notice on their next wake-up and exit. */
+  private fun invalidateSession() {
+    generation += 1
+    monitor?.interrupt()
+    monitor = null
+  }
 
   override fun onCreate() {
     super.onCreate()
@@ -49,24 +59,32 @@ class RumuVpnService : VpnService() {
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    when (intent?.action) {
-      ACTION_STOP -> {
-        stopSession()
-        return START_NOT_STICKY
-      }
+    // The system can recreate the service with a null intent after killing the process. Nothing drives the interface in that state (no window, no tile, no core), so bringing one up would only black-hole traffic: stop and wait for a real start request.
+    if (intent == null) {
+      stopSession()
+      return START_NOT_STICKY
+    }
+    when (intent.action) {
+      ACTION_STOP -> stopSession()
       ACTION_START -> startTile()
       else -> startWindow()
     }
-    return START_STICKY
+    return START_NOT_STICKY
   }
 
   /** The window's Rust session drives the bridge itself. */
   private fun startWindow() {
+    // The window takes over from the tile: invalidate its start/monitor threads and stop the headless core they drive, so the two never race for the proxy ports.
+    invalidateSession()
+    tileSession = false
+    try {
+      NativeSession.stop()
+    } catch (_: Throwable) {
+    }
     if (!ensureInterface()) {
       stopSelf()
       return
     }
-    tileSession = false
     enterForeground(preparedName(), tile = false)
     refreshTile()
   }
@@ -77,42 +95,60 @@ class RumuVpnService : VpnService() {
       stopSelf()
       return
     }
+    invalidateSession()
     tileSession = true
+    val session = generation
     enterForeground(preparedName(), tile = true)
     refreshTile()
 
     Thread {
       val fd = duplicate()
       if (fd == null) {
-        fail("the interface is not ready")
+        fail("the interface is not ready", session)
         return@Thread
       }
-      val state =
-        NativeSession.State.parse(
+      val raw =
+        try {
           NativeSession.start(
             applicationInfo.dataDir,
             applicationInfo.nativeLibraryDir,
             fd,
-          ),
-        )
+          )
+        } catch (error: Throwable) {
+          try {
+            ParcelFileDescriptor.adoptFd(fd).close()
+          } catch (_: Throwable) {
+          }
+          fail(error.message ?: "the native core is unavailable", session)
+          return@Thread
+        }
+      val state = NativeSession.State.parse(raw)
+      if (session != generation) {
+        // The window or a stop took over while the headless core was starting; drop it rather than leave two cores behind.
+        try {
+          NativeSession.stop()
+        } catch (_: Throwable) {
+        }
+        return@Thread
+      }
       if (!state.ok || !state.running) {
-        fail(state.error ?: "could not start the tunnel")
+        fail(state.error ?: "could not start the tunnel", session)
         return@Thread
       }
       updateNotification(state.name, tile = true)
-      monitorSession()
+      monitorSession(session)
     }.start()
   }
 
   /** Stop a tile session as soon as its core or bridge disappears. */
-  private fun monitorSession() {
+  private fun monitorSession(session: Int) {
     monitor?.interrupt()
     monitor =
       Thread {
           var misses = 0
-          while (tileSession) {
+          while (tileSession && session == generation) {
             SystemClock.sleep(2000)
-            if (!tileSession) return@Thread
+            if (!tileSession || session != generation) return@Thread
             if (NativeSession.statusSafe().running) {
               misses = 0
               continue
@@ -120,7 +156,7 @@ class RumuVpnService : VpnService() {
             // The window may be taking the interface over right now; only a second miss means the session really died.
             misses += 1
             if (misses >= 2) {
-              fail("the tunnel stopped")
+              fail("the tunnel stopped", session)
               return@Thread
             }
           }
@@ -128,9 +164,14 @@ class RumuVpnService : VpnService() {
         .also { it.start() }
   }
 
-  private fun fail(message: String) {
-    NativeSession.stop()
+  private fun fail(message: String, session: Int? = null) {
+    if (session != null && session != generation) return
+    try {
+      NativeSession.stop()
+    } catch (_: Throwable) {
+    }
     Handler(Looper.getMainLooper()).post {
+      if (session != null && session != generation) return@post
       Toast.makeText(this, message, Toast.LENGTH_LONG).show()
       stopSession()
     }
@@ -138,9 +179,11 @@ class RumuVpnService : VpnService() {
 
   private fun stopSession() {
     tileSession = false
-    monitor?.interrupt()
-    monitor = null
-    NativeSession.stop()
+    invalidateSession()
+    try {
+      NativeSession.stop()
+    } catch (_: Throwable) {
+    }
     close()
     if (foreground) {
       stopForeground(STOP_FOREGROUND_REMOVE)
@@ -302,8 +345,7 @@ class RumuVpnService : VpnService() {
 
   override fun onDestroy() {
     tileSession = false
-    monitor?.interrupt()
-    monitor = null
+    invalidateSession()
     try {
       NativeSession.stop()
     } catch (_: Throwable) {

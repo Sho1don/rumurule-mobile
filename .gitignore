@@ -29,6 +29,7 @@ src-tauri/gen/android/.kotlin/
 src-tauri/gen/android/local.properties
 src-tauri/gen/android/tauri.settings.gradle
 src-tauri/gen/android/app/src/main/jniLibs/
+src-tauri/gen/android/gradle/gradle-daemon-jvm.properties
 
 # The Xray core and its geo data are fetched by scripts/fetch-android-assets.sh.
 src-tauri/resources/android/xray

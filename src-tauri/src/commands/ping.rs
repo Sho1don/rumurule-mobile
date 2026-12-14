@@ -12,7 +12,7 @@ use std::{
 
 use serde::Serialize;
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use rumurule_core::{config, Entry, PingKind, PingMode, Settings, SplitMode};
 
@@ -83,6 +83,7 @@ pub async fn check_servers(
     }
 
     let binary = crate::xray::binary_path(&app)?;
+    let dir = probe_dir(&app);
     let queue = Arc::new(Mutex::new(entries.into_iter().collect::<VecDeque<_>>()));
     let done = Arc::new(Mutex::new(Vec::<ServerCheck>::new()));
 
@@ -94,10 +95,11 @@ pub async fn check_servers(
         let done = Arc::clone(&done);
         let binary = binary.clone();
         let settings = settings.clone();
+        let dir = dir.clone();
         handles.push(std::thread::spawn(move || loop {
             let entry = queue.lock().expect("queue poisoned").pop_front();
             let Some(entry) = entry else { break };
-            let check = check_entry(&entry, &binary, &settings);
+            let check = check_entry(&entry, &binary, &settings, &dir);
             let mut results = done.lock().expect("checks poisoned");
             results.push(check.clone());
             let _ = app.emit(
@@ -130,8 +132,17 @@ pub fn check_results(stored: State<'_, ServerChecks>) -> Vec<ServerCheck> {
     stored.0.lock().expect("checks poisoned").clone()
 }
 
+/// Probe configs live under the app cache, which Android lets the app write; `std::env::temp_dir()` may point at a shell-only directory there.
+fn probe_dir(app: &AppHandle) -> PathBuf {
+    app.path()
+        .app_cache_dir()
+        .unwrap_or_else(|_| std::env::temp_dir())
+        .join("rumurule")
+        .join("ping")
+}
+
 /// Probe one entry and classify the answer.
-fn check_entry(entry: &Entry, binary: &Path, settings: &Settings) -> ServerCheck {
+fn check_entry(entry: &Entry, binary: &Path, settings: &Settings, dir: &Path) -> ServerCheck {
     let result = |state, ms, reason: Option<String>| ServerCheck {
         id: entry.id.clone(),
         state,
@@ -155,7 +166,7 @@ fn check_entry(entry: &Entry, binary: &Path, settings: &Settings) -> ServerCheck
         Ok(port) => port,
         Err(error) => return result(CheckState::Dead, None, Some(error)),
     };
-    let _probe = match Probe::start(binary, &base, port) {
+    let _probe = match Probe::start(binary, &base, port, dir) {
         Ok(probe) => probe,
         Err(error) => return result(CheckState::Dead, None, Some(trim_reason(&error))),
     };
@@ -256,6 +267,7 @@ pub async fn ping_entry(
         PingKind::Proxy => Some(crate::xray::binary_path(&app)?),
         PingKind::Tcp | PingKind::Icmp => None,
     };
+    let dir = probe_dir(&app);
 
     tauri::async_runtime::spawn_blocking(move || match settings.ping_kind {
         PingKind::Tcp => probe_tcp(&entry.profile.server, entry.profile.port),
@@ -265,6 +277,7 @@ pub async fn ping_entry(
             binary.expect("proxy probe needs the xray binary"),
             settings.ping_mode,
             &settings.ping_url,
+            &dir,
         ),
     })
     .await
@@ -331,13 +344,14 @@ fn probe_proxy(
     binary: PathBuf,
     mode: PingMode,
     url: &str,
+    dir: &Path,
 ) -> Result<u32, String> {
     let base = entry
         .config
         .clone()
         .unwrap_or_else(|| config::build_config(&entry.profile));
     let port = free_port()?;
-    let _guard = Probe::start(&binary, &base, port)?;
+    let _guard = Probe::start(&binary, &base, port, dir)?;
 
     let proxy = reqwest::Proxy::all(format!("socks5h://127.0.0.1:{port}"))
         .map_err(|error| format!("cannot set probe proxy: {error}"))?;
@@ -418,9 +432,8 @@ struct Probe {
 }
 
 impl Probe {
-    fn start(binary: &Path, base: &Value, port: u16) -> Result<Self, String> {
-        let dir = std::env::temp_dir().join("rumurule").join("ping");
-        fs::create_dir_all(&dir).map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
+    fn start(binary: &Path, base: &Value, port: u16, dir: &Path) -> Result<Self, String> {
+        fs::create_dir_all(dir).map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
         let config = dir.join(format!("ping-{}-{port}.json", std::process::id()));
         let body = serde_json::to_vec(&probe_config(base, port)).map_err(|e| e.to_string())?;
         fs::write(&config, body).map_err(|error| format!("cannot write {}: {error}", config.display()))?;

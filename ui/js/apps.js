@@ -37,6 +37,7 @@ const state = {
 };
 
 let loaded = false;
+let loading = false;
 let refs = null;
 
 function modeIndex(mode) {
@@ -128,15 +129,54 @@ function filterRows() {
   if (none) none.hidden = shown > 0;
 }
 
+/** Placeholder while the native side reads the installed apps: a spinner and pulsing rows shaped like the list that replaces them. */
+function loadingView() {
+  const wrap = document.createElement("div");
+  wrap.className = "apps-loading";
+  wrap.setAttribute("role", "status");
+  wrap.setAttribute("aria-live", "polite");
+
+  const head = document.createElement("div");
+  head.className = "apps-loading-head";
+  const spinner = document.createElement("span");
+  spinner.className = "apps-spinner";
+  spinner.setAttribute("aria-hidden", "true");
+  const label = document.createElement("span");
+  label.className = "apps-loading-text";
+  label.textContent = t("apps.loading");
+  head.append(spinner, label);
+
+  const skeleton = document.createElement("div");
+  skeleton.className = "app-choices apps-skeleton";
+  skeleton.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < 7; i += 1) {
+    const row = document.createElement("div");
+    row.className = "app-choice app-skeleton-row";
+    const tile = document.createElement("span");
+    tile.className = "sk-tile";
+    const lines = document.createElement("span");
+    lines.className = "sk-lines";
+    const name = document.createElement("span");
+    name.className = "sk-line sk-name";
+    const pkg = document.createElement("span");
+    pkg.className = "sk-line sk-pkg";
+    lines.append(name, pkg);
+    const check = document.createElement("span");
+    check.className = "sk-check";
+    row.append(tile, lines, check);
+    skeleton.append(row);
+  }
+
+  wrap.append(head, skeleton);
+  return wrap;
+}
+
 function renderBody() {
   if (!refs) return;
   refs.slot.textContent = "";
 
   if (state.loading) {
-    const loading = document.createElement("p");
-    loading.className = "muted subpage-note";
-    loading.textContent = t("apps.loading");
-    refs.slot.append(loading);
+    refs.slot.append(loadingView());
     return;
   }
   if (state.error) {
@@ -188,7 +228,12 @@ function renderBody() {
 
   const list = document.createElement("div");
   list.className = "app-choices";
-  for (const app of state.apps) list.append(appRow(app));
+  state.apps.forEach((app, index) => {
+    const row = appRow(app);
+    // Rows slide in one after another; only the first screenful is staggered so a long list does not keep animating.
+    row.style.setProperty("--i", Math.min(index, 16));
+    list.append(row);
+  });
 
   const note = document.createElement("p");
   note.className = "muted subpage-note";
@@ -292,10 +337,6 @@ function buildShell() {
 }
 
 async function load() {
-  if (loaded) return;
-  loaded = true;
-  state.loading = true;
-  openAppsPage();
   try {
     const [settings, apps] = await Promise.all([
       invoke("settings_get"),
@@ -309,6 +350,8 @@ async function load() {
     state.error = true;
     appendLog(`apps list error: ${error}`);
   } finally {
+    loading = false;
+    loaded = true;
     state.loading = false;
     if (isSubpageOpen() && refs) {
       syncMode();
@@ -325,9 +368,14 @@ export function openAppsPage() {
     refs = null;
   }
   if (!refs) {
+    state.loading = !loaded;
     openSubpage({ heading: t("apps.title"), content: buildShell() });
   }
-  if (!loaded && !state.loading) load();
+  if (!loaded && !loading) {
+    loading = true;
+    // Let the slide-in and the loading animation paint before the native scan starts; the scan itself runs off the UI thread.
+    requestAnimationFrame(() => requestAnimationFrame(load));
+  }
 }
 
 document.addEventListener("rumurule:locale", () => {

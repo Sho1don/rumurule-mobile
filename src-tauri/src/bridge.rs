@@ -27,18 +27,28 @@ mod android {
             .lock()
             .map_err(|_| "tun bridge is poisoned".to_string())?;
         if slot.is_some() {
-            return Ok(());
+            drop(slot);
+            // The caller hands over a fresh descriptor it expects the bridge to own; close it instead of leaking it while the existing bridge keeps running.
+            unsafe { libc::close(fd) };
+            return Err("the tun bridge is already running".into());
         }
 
         log::info!("tun: bridging fd {fd} with mtu {mtu}");
-        let mut args = <Args as clap::Parser>::try_parse_from([
+        let proxy = format!("socks5://127.0.0.1:{}", rumurule_core::config::SOCKS_PORT);
+        let mut args = match <Args as clap::Parser>::try_parse_from([
             "rumurule-tun",
             "--proxy",
-            "socks5://127.0.0.1:10808",
+            proxy.as_str(),
             "--dns",
             "virtual",
-        ])
-        .map_err(|error| error.to_string())?;
+        ]) {
+            Ok(args) => args,
+            Err(error) => {
+                drop(slot);
+                unsafe { libc::close(fd) };
+                return Err(error.to_string());
+            }
+        };
         args.tun_fd(Some(fd));
         args.close_fd_on_drop(true);
 
@@ -51,26 +61,24 @@ mod android {
         if let Err(error) = std::thread::Builder::new()
             .name("tun2socks".into())
             .spawn(move || {
-                let runtime = match tokio::runtime::Builder::new_multi_thread()
+                match tokio::runtime::Builder::new_multi_thread()
                     .enable_all()
                     .build()
                 {
-                    Ok(runtime) => runtime,
-                    Err(error) => {
-                        log::error!("tun: no runtime: {error}");
-                        if GENERATION.load(Ordering::SeqCst) == generation {
-                            ALIVE.store(false, Ordering::SeqCst);
+                    Ok(runtime) => {
+                        match runtime.block_on(tun2proxy::general_run_async(args, mtu, false, stop)) {
+                            Ok(sessions) => log::info!("tun: bridge ended, {sessions} sessions"),
+                            Err(error) => log::error!("tun: bridge failed: {error}"),
                         }
-                        return;
                     }
-                };
-                match runtime.block_on(tun2proxy::general_run_async(args, mtu, false, stop)) {
-                    Ok(sessions) => log::info!("tun: bridge ended, {sessions} sessions"),
-                    Err(error) => log::error!("tun: bridge failed: {error}"),
+                    Err(error) => log::error!("tun: no runtime: {error}"),
                 }
-                // A stopping bridge must not clear the flag of the bridge that already replaced it.
+                // A stopping bridge must not clear the flag of the bridge that already replaced it; a bridge that ended on its own gives up the slot, so the next connect can start a fresh one.
                 if GENERATION.load(Ordering::SeqCst) == generation {
                     ALIVE.store(false, Ordering::SeqCst);
+                    if let Ok(mut slot) = BRIDGE.lock() {
+                        slot.take();
+                    }
                     on_end();
                 }
             })

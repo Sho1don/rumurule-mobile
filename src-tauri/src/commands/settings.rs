@@ -44,7 +44,11 @@ impl SettingsStore {
         let settings = self.snapshot();
         settings.hwid_enabled.then(|| Device {
             hwid: settings.hwid,
-            os: "Linux".into(),
+            os: if cfg!(target_os = "android") {
+                "Android".into()
+            } else {
+                "Linux".into()
+            },
             model: "RumuRule".into(),
             app_version: rumurule_core::AppInfo::VERSION.into(),
         })
@@ -72,6 +76,7 @@ pub fn settings_set_hwid(
 }
 
 /// Apply the desktop proxy for a fresh tunnel, unless the user turned it off.
+#[cfg(desktop)]
 pub fn apply_proxy(
     app: &AppHandle,
     settings: &SettingsStore,
@@ -84,6 +89,16 @@ pub fn apply_proxy(
     if let Err(error) = proxy.enable(Endpoints::new(status.socks_port, status.http_port)) {
         let _ = app.emit(LOG_EVENT, format!("system proxy: {error}"));
     }
+}
+
+/// Android has no desktop proxy; keep the call sites identical across platforms.
+#[cfg(mobile)]
+pub fn apply_proxy(
+    _app: &AppHandle,
+    _settings: &SettingsStore,
+    _proxy: &SystemProxy,
+    _status: &Status,
+) {
 }
 
 /// Turn the desktop proxy on or off, applying it right away while connected.

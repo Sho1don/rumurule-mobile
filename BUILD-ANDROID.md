@@ -35,6 +35,19 @@ tauri android build --debug --apk --target aarch64
 
 The APK lands in `src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk`.
 
+## Release build
+
+Drop `--debug` to build the unsigned release APK, then sign it with the release key that lives outside the repository (`~/.config/rumurule/rumurule-release.p12` and `keystore.properties`, overridable with `RUMURULE_KEYSTORE` and `RUMURULE_KEYSTORE_PROPS`):
+
+```sh
+tauri android build --apk --target aarch64
+scripts/sign-release.sh \
+  src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk \
+  rumurule-mobile-1.0.1.apk
+```
+
+The script aligns the APK, signs it and writes a `.sha256` file next to it. Every release must use the same key, otherwise Android refuses to install it over the previous version. The debug APK is signed with the local debug key, so it cannot be installed over a release build without uninstalling first.
+
 ## Native code
 
 Hand-written Kotlin lives in `src-tauri/gen/android/app/src/main/java/slop/rumurule/`: the VPN service, the Quick Settings tile and the JNI bridge.
