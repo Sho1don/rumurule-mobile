@@ -1,19 +1,19 @@
 # RumuRule Mobile - project status
 
-Last updated: 2026-12-14. Scope: Android client only; the Linux client lives in `Sho1don/rumurule`.
+Last updated: 2026-12-21. Scope: Android client only; the Linux client lives in `Sho1don/rumurule`.
 
 ## Overall
 
 | Area | Status | Notes |
 | --- | --- | --- |
-| Release | 1.0.1 | Signed APK on GitHub Releases (`v1.0.1`) |
+| Release | 1.0.2 | Local signed build prepared for testing; GitHub Releases still has `v1.0.1` |
 | Connection | Works | `VpnService` without root, Xray core as the app user, userspace tun bridge, IPv4 route (IPv6 is not tunneled yet) |
-| Subscriptions | Works | VLESS, VMess, Trojan, Shadowsocks, Hysteria2 links, subscription URLs, JSON configs, panel status block, HWID |
+| Subscriptions | Works | VLESS, VMess, Trojan, Shadowsocks, Hysteria2 links, subscription URLs, JSON configs, panel status block, HWID; automatic refresh on launch and every 30 minutes, with a Settings toggle |
 | Per-app filter | Works | Only / Bypass modes, searchable app list |
 | Split tunneling | Works | Domains, IPs, CIDR subnets and geo lists in Bypass or Only mode; applied on the next connection |
 | Latency | Works | HTTP via the server, TCP handshake, system ICMP |
 | Quick Settings tile | Works | Connect and disconnect without opening the window; shares the same core and bridge |
-| Interface | Works | Material You color, light/dark/system theme, Russian and English, dock animation |
+| Interface | Works | Material You color, light/dark/system theme, Russian and English, dock animation; desktop UI polish, accessibility and disconnect animation ported |
 | Updates | Works | One GitHub Releases lookup per launch; dialog per version, opens the APK in the browser |
 
 ## Architecture
@@ -25,7 +25,7 @@ Last updated: 2026-12-14. Scope: Android client only; the Linux client lives in 
 
 ## Tests
 
-- 71 tests in `rumurule-core` plus 13 in `src-tauri` (84 total), run with `cargo test`; none are ignored.
+- 76 tests in `rumurule-core` plus 18 in `src-tauri` (94 total), run with `cargo test`; none are ignored.
 - The Kotlin side (service, tile, plugin) and the tun bridge have no automated tests yet; they are checked on a device.
 
 ## Known limitations
@@ -39,4 +39,4 @@ Last updated: 2026-12-14. Scope: Android client only; the Linux client lives in 
 
 - Automated tests for the Android service and bridge.
 - More unit coverage around the tile session and app filter.
-- Desktop-only leftovers (`helper/`, `packaging/`, tray/tun modules) are kept for the shared crate and are not used on Android.
+- Desktop-only leftovers (`helper/`, `packaging/`, desktop scripts/docs and desktop-only commands) were removed from the Android repository.

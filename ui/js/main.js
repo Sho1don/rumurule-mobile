@@ -8,7 +8,7 @@ import { startCheckIndicator, stopCheckIndicator } from "./check-indicator.js";
 import { appendLog } from "./log.js";
 import { askName, openMenu } from "./menu.js";
 import { initMotion } from "./motion.js";
-import { pingLabel, pingTone, renderServers } from "./render.js";
+import { paintCheck, pingLabel, pingTone, renderServers } from "./render.js";
 import { initSettings } from "./settings.js";
 import { initTabs, showTab } from "./tabs.js";
 import { initTheme } from "./theme.js";
@@ -18,6 +18,7 @@ import { checkForUpdate } from "./update.js";
 
 const stateBadge = document.querySelector("#state");
 const noticeRoot = document.querySelector("#notice");
+const announcer = document.querySelector("#announcer");
 const homeState = document.querySelector("#home-state");
 const homeServer = document.querySelector("#home-server");
 const homeMeta = document.querySelector("#home-meta");
@@ -25,6 +26,7 @@ const homeError = document.querySelector("#home-error");
 const homeErrorReason = document.querySelector("#home-error-reason");
 const homeErrorDismiss = document.querySelector("#home-error-dismiss");
 const homeView = document.querySelector("#view-home");
+const homeSession = document.querySelector("#home-session");
 const homeUptime = document.querySelector("#home-uptime");
 const homeWave = document.querySelector("#home-wave");
 const wave = createWave(homeWave);
@@ -62,6 +64,10 @@ let pendingTap = null;
 let connectProgress = null;
 // Why the last connect failed; cleared on the next attempt.
 let connectError = null;
+// "leaving" while the live wave retracts, "collapsing" while the card settles back to offline.
+let exitPhase = null;
+const DISCONNECT_LEAVE_MS = 340;
+const DISCONNECT_COLLAPSE_MS = 300;
 
 // --- state ---
 
@@ -79,6 +85,8 @@ function saveCollapsed() {
 }
 
 let noticeTimer = null;
+let lastAnnouncement = "";
+let announceTimer = 0;
 
 function showNotice(text, tone = "error") {
   if (!noticeRoot) return;
@@ -91,9 +99,37 @@ function showNotice(text, tone = "error") {
   }, 9000);
 }
 
-function setState(state, text) {
+function announce(text) {
+  if (!announcer || !text) return;
+  window.clearTimeout(announceTimer);
+  if (text === lastAnnouncement) {
+    // Clearing first lets a screen reader repeat an identical message.
+    announcer.textContent = "";
+    announceTimer = window.setTimeout(() => {
+      announcer.textContent = text;
+    }, 50);
+    return;
+  }
+  lastAnnouncement = text;
+  announcer.textContent = text;
+}
+
+function setState(state, text, reason = null) {
+  const previous = stateBadge.dataset.state;
   stateBadge.dataset.state = state;
   stateBadge.textContent = text;
+  // The starting offline state comes from the markup, so it is not announced on load.
+  if (state === previous) return;
+  if (state === "connecting") announce(t("announce.connecting"));
+  else if (state === "online") announce(t("announce.connected"));
+  else if (state === "offline") {
+    // A failed attempt already announced the error; the status refresh right after it stays quiet.
+    if (previous !== "error") announce(t("announce.offline"));
+  } else if (state === "disconnecting") {
+    announce(t("announce.disconnecting"));
+  } else if (state === "error") {
+    announce(reason ? t("announce.failedReason", { reason }) : t("announce.failed"));
+  }
 }
 
 // --- rendering ---
@@ -151,38 +187,60 @@ function formatUptime(ms) {
 }
 
 function renderUptime() {
+  // The collapse keeps the timer element in the flow until the card has finished shrinking.
+  if (exitPhase === "collapsing") return;
   const since = statusInfo?.since;
   const show = running && typeof since === "number";
   homeUptime.hidden = !show;
   if (show) homeUptime.textContent = formatUptime(Date.now() - since);
 }
 
+function prefersReducedMotion() {
+  return (
+    document.documentElement.dataset.motion === "reduced" ||
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
 function renderHome() {
   const entry = targetEntry();
-  const connecting = stateBadge.dataset.state === "connecting";
-  const failed = Boolean(connectError) && !running && !connecting;
+  const state = stateBadge.dataset.state;
+  const connecting = state === "connecting";
+  const disconnecting = state === "disconnecting";
+  const collapsing = exitPhase === "collapsing";
+  const failed = Boolean(connectError) && !running && !connecting && !disconnecting && !collapsing;
   homeServer.textContent = entry ? serverLabel(entry) : t("home.noServer");
   homeMeta.textContent = entry ? serverMeta(entry) : t("home.addSubscription");
   // A failure gets its own error container; the server meta stays factual.
   homeError.hidden = !failed;
   if (failed) homeErrorReason.textContent = connectError;
-  // While connecting the wave shows the stage; once live it keeps flowing as a sign the tunnel is up.
-  homeState.dataset.state = running
-    ? "online"
-    : connecting
-      ? "connecting"
-      : failed
-        ? "failed"
-        : "offline";
-  homeState.textContent = running
-    ? t("state.connected")
-    : connecting
-      ? t("state.connecting")
-      : failed
-        ? t("state.failed")
-        : t("state.offline");
+  // While connecting or stopping the wave shows the state; once live it keeps flowing as a sign the tunnel is up.
+  homeState.dataset.state = disconnecting
+    ? "disconnecting"
+    : running
+      ? "online"
+      : connecting
+        ? "connecting"
+        : failed
+          ? "failed"
+          : "offline";
+  homeState.textContent = disconnecting
+    ? t("state.disconnecting")
+    : running
+      ? t("state.connected")
+      : connecting
+        ? t("state.connecting")
+        : failed
+          ? t("state.failed")
+          : t("state.offline");
+  homeSession.dataset.open = String(disconnecting || connecting || running);
   const known = typeof connectProgress?.value === "number";
-  if (connecting) {
+  if (disconnecting) {
+    homeWave.hidden = false;
+    wave.set("stopping");
+  } else if (collapsing) {
+    // Keep the already invisible session content in place so the grid row can animate to zero.
+  } else if (connecting) {
     homeWave.hidden = false;
     wave.set(known ? "determinate" : "connecting", known ? connectProgress.value : 0);
   } else if (running) {
@@ -193,12 +251,14 @@ function renderHome() {
     wave.set("idle");
   }
   const percent = known ? ` ${Math.round(connectProgress.value * 100)}%` : "";
-  homeConnect.textContent = running
-    ? t("home.disconnect")
-    : connecting
-      ? t("home.connecting", { percent })
-      : t("home.connect");
-  homeConnect.disabled = connecting;
+  homeConnect.textContent = disconnecting
+    ? t("home.disconnecting")
+    : running
+      ? t("home.disconnect")
+      : connecting
+        ? t("home.connecting", { percent })
+        : t("home.connect");
+  homeConnect.disabled = connecting || disconnecting || collapsing;
   renderUptime();
 }
 
@@ -285,14 +345,20 @@ async function guard(task, { connect = false } = {}) {
   try {
     await task();
   } catch (error) {
-    setState("error", t("state.error"));
     appendLog(`error: ${error}`);
     if (connect) {
-      // A toggle that silently snaps back is worse than no toggle: say what went wrong and keep it on the card until the next attempt.
-      connectError = connectFailure(error);
+      const reason = connectFailure(error);
       // On the Connect tab the error container already explains the failure; a toast there would just repeat it over the Connect button.
-      if (homeView?.dataset.active !== "true") showNotice(connectError, "error");
+      const noticed = homeView?.dataset.active !== "true";
+      // When the notice already speaks the reason, the live region only adds the short state label.
+      setState("error", t("state.error"), noticed ? null : reason);
+      // A toggle that silently snaps back is worse than no toggle: say what went wrong and keep it on the card until the next attempt.
+      connectError = reason;
+      if (noticed) showNotice(connectError, "error");
       renderHome();
+    } else {
+      // Only connection tasks own the connection state; other failures just report themselves.
+      announce(t("announce.error"));
     }
   } finally {
     busy = false;
@@ -323,6 +389,17 @@ function hideCheckOverlay() {
   stopCheckIndicator();
 }
 
+function announceCheckSummary() {
+  const counts = { ok: 0, barely: 0, failed: 0 };
+  for (const check of checks.values()) {
+    if (check.state === "ok") counts.ok += 1;
+    else if (check.state === "barely") counts.barely += 1;
+    else if (check.state !== "checking") counts.failed += 1;
+  }
+  if (!counts.ok && !counts.barely && !counts.failed) return;
+  announce(t("announce.checkDone", counts));
+}
+
 // Through the tunnel, with the split rules in place.
 async function checkAllServers() {
   if (checkRunning || !entries.length) return;
@@ -335,18 +412,21 @@ async function checkAllServers() {
   );
   render();
   showCheckOverlay(0, entries.length);
+  let failed = false;
 
   try {
     const results = await invoke("check_servers");
     // The per-server events painted the marks on the way; this reconciles the final set in case one event was missed.
     checks = new Map(results.map((check) => [check.id, check]));
   } catch (error) {
+    failed = true;
     appendLog(`server check error: ${error}`);
     showNotice(t("check.failed"));
   } finally {
     checkRunning = false;
     hideCheckOverlay();
     render();
+    if (!failed) announceCheckSummary();
   }
 }
 
@@ -358,7 +438,9 @@ function paintPing(id) {
   const state = pings.get(id);
   badge.textContent = pingLabel(state);
   badge.dataset.state = pingTone(state);
-  badge.title = state?.error ?? t("ping.measure", { kind: pingKind.toUpperCase() });
+  badge.title = state?.skipped
+    ? t("ping.udpHint")
+    : (state?.error ?? t("ping.measure", { kind: pingKind.toUpperCase() }));
 }
 
 // Proxy probes boot a temporary Xray per server, so they run fewer at a time.
@@ -369,6 +451,12 @@ function pingConcurrency() {
 async function pingEntry(entry) {
   if (!entry || !entry.profile.server) return;
   if (pingKind !== "icmp" && !entry.profile.port) return;
+  // Hysteria carries UDP; TCP and proxy probes cannot measure it, ICMP still can.
+  if (entry.profile.protocol === "hysteria" && pingKind !== "icmp") {
+    pings.set(entry.id, { skipped: true });
+    paintPing(entry.id);
+    return;
+  }
   pings.set(entry.id, { pending: true });
   paintPing(entry.id);
 
@@ -469,8 +557,32 @@ async function connectEntry(id) {
   render();
 }
 
-async function disconnect() {
-  await invoke("disconnect");
+async function disconnect({ animate = true } = {}) {
+  const showExit = animate && running && !prefersReducedMotion();
+  const startedAt = performance.now();
+  if (showExit) {
+    exitPhase = "leaving";
+    homeView.classList.add("home-leaving");
+    setState("disconnecting", t("state.disconnecting"));
+    renderHome();
+  }
+  try {
+    await invoke("disconnect");
+  } catch (error) {
+    if (showExit) {
+      exitPhase = null;
+      homeView.classList.remove("home-leaving");
+      setState("online", t("state.connected"));
+      renderHome();
+    }
+    throw error;
+  }
+  if (showExit) {
+    const elapsed = performance.now() - startedAt;
+    if (elapsed < DISCONNECT_LEAVE_MS) {
+      await new Promise((resolve) => window.setTimeout(resolve, DISCONNECT_LEAVE_MS - elapsed));
+    }
+  }
   connectedId = null;
   statusInfo = null;
   running = false;
@@ -478,11 +590,23 @@ async function disconnect() {
   connectError = null;
   appendLog("disconnected");
   setState("offline", t("state.offline"));
-  render();
+  if (showExit) {
+    exitPhase = "collapsing";
+    render();
+    await new Promise((resolve) => window.setTimeout(resolve, DISCONNECT_COLLAPSE_MS));
+    exitPhase = null;
+    homeView.classList.remove("home-leaving");
+    homeUptime.hidden = true;
+    homeWave.hidden = true;
+    wave.set("idle");
+    renderHome();
+  } else {
+    render();
+  }
 }
 
 async function importSource(value) {
-  if (/^(vless|vmess|trojan|ss):\/\//i.test(value)) {
+  if (/^(vless|vmess|trojan|ss|hysteria2|hy2):\/\//i.test(value)) {
     await invoke("profile_add", { link: value });
   } else {
     await invoke("subscription_add", { url: value });
@@ -530,7 +654,7 @@ function togglePin(entry) {
 
 function removeEntry(entry) {
   guard(async () => {
-    if (connectedId === entry.id) await disconnect();
+    if (connectedId === entry.id) await disconnect({ animate: false });
     entries = await invoke("profile_remove", { id: entry.id });
     await reload({ probe: false });
   });
@@ -539,7 +663,7 @@ function removeEntry(entry) {
 function removeSubscription(id) {
   guard(async () => {
     const connected = entryById(connectedId);
-    if (connected?.subscription === id) await disconnect();
+    if (connected?.subscription === id) await disconnect({ animate: false });
     entries = await invoke("subscription_remove", { id });
     collateralForget(id);
     await reload({ probe: false });
@@ -685,12 +809,19 @@ window.addEventListener("error", (event) => {
 
 listen("xray-log", (event) => appendLog(event.payload));
 
+// Automatic refresh in the backend updated the saved store; reload lists without re-probing everything.
+listen("subscriptions-updated", () => {
+  reload({ probe: false })
+    .then(() => appendLog("subscriptions refreshed"))
+    .catch((error) => appendLog(`subscription refresh error: ${error}`));
+});
+
 listen("server-check", (event) => {
   const { check, done, total } = event.payload ?? {};
   if (!check) return;
   checks.set(check.id, check);
+  paintCheck(check.id, check);
   showCheckOverlay(done, total);
-  render();
 });
 
 // Real connect stages from the backend; the wave goes determinate.
@@ -752,6 +883,7 @@ async function start() {
   mobile = platform === "android" || platform === "ios";
   document.body.classList.toggle("mobile", mobile);
   if (!mobile) syncTrayLocale();
+  initSettings();
   // The window is hidden until the page is parsed, so it opens straight onto the boot overlay.
   invoke("ui_boot").catch(() => {});
   // A page that never finishes booting must not keep the overlay up forever.
@@ -835,5 +967,4 @@ initI18n();
 initTheme();
 initMotion();
 initTabs();
-initSettings();
 start().catch((error) => appendLog(`error: ${error}`));

@@ -1,9 +1,10 @@
-use std::{path::PathBuf, sync::Mutex};
+use std::{fs, path::PathBuf, sync::Mutex};
+
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager, State};
-#[cfg(mobile)]
-use tauri::Emitter;
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use rumurule_core::{
     fetch, panel_error, parse_configs, parse_link, parse_subscription, Entry, Imported, Profile,
@@ -14,9 +15,7 @@ use rumurule_core::TunnelMode;
 
 use crate::commands::settings::{apply_proxy, SettingsStore};
 use crate::system_proxy::SystemProxy;
-use crate::xray::{emit_progress, Status};
-#[cfg(mobile)]
-use crate::xray::LOG_EVENT;
+use crate::xray::{emit_progress, Status, LOG_EVENT};
 
 pub struct Profiles {
     path: PathBuf,
@@ -39,11 +38,25 @@ impl Profiles {
             .cloned()
     }
 
+    pub fn subscription_ids(&self) -> Vec<String> {
+        let store = self.store.lock().expect("profiles poisoned");
+        store.subscriptions.iter().map(|sub| sub.id.clone()).collect()
+    }
+
+    pub fn subscription_title(&self, id: &str) -> Option<String> {
+        let store = self.store.lock().expect("profiles poisoned");
+        store.find_subscription(id).map(|sub| sub.title.clone())
+    }
+
     pub fn open(app: &AppHandle) -> Result<Self, String> {
         let dir = app
             .path()
             .app_config_dir()
             .map_err(|e| format!("cannot resolve config dir: {e}"))?;
+        fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+        #[cfg(unix)]
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("cannot protect {}: {e}", dir.display()))?;
         let path = dir.join("profiles.json");
         let store = Store::load(&path).map_err(|e| e.to_string())?;
         Ok(Self {
@@ -63,7 +76,7 @@ pub(crate) fn config_for(
     settings: &rumurule_core::Settings,
 ) -> Result<serde_json::Value, String> {
     let mut config = match &entry.config {
-        Some(config) => config.clone(),
+        Some(config) => rumurule_core::config::proxy_config(config),
         None => {
             let profile = parse_link(&entry.link).map_err(|e| e.to_string())?;
             rumurule_core::config::build_config(&profile)
@@ -213,22 +226,8 @@ pub async fn subscription_add(
 ) -> Result<Vec<EntryView>, String> {
     let url = url.trim().to_string();
     let device = settings.device();
-    eprintln!("[profiles] importing {url} (hwid: {})", device.is_some());
-    let fetched = match fetch(&url, device.as_ref()).await {
-        Ok(fetched) => fetched,
-        Err(error) => {
-            eprintln!("[profiles] fetch failed: {error}");
-            return Err(error);
-        }
-    };
-    eprintln!(
-        "[profiles] received {} bytes (title: {:?})",
-        fetched.body.len(),
-        fetched.title
-    );
-
+    let fetched = fetch(&url, device.as_ref()).await?;
     let items = prepare(&fetched.body)?;
-    eprintln!("[profiles] parsed {} servers", items.len());
 
     let mut store = state.store.lock().expect("profiles poisoned");
     let limit = fetched.limit;
@@ -244,16 +243,18 @@ pub async fn subscription_add(
     Ok(views(&store.entries))
 }
 
-#[tauri::command]
-pub async fn subscription_refresh(
-    state: State<'_, Profiles>,
-    settings: State<'_, SettingsStore>,
-    id: String,
+/// Emitted after an automatic refresh updated at least one subscription.
+pub const SUBSCRIPTIONS_EVENT: &str = "subscriptions-updated";
+
+async fn refresh_one(
+    profiles: &Profiles,
+    settings: &SettingsStore,
+    id: &str,
 ) -> Result<Vec<EntryView>, String> {
     let url = {
-        let store = state.store.lock().expect("profiles poisoned");
+        let store = profiles.store.lock().expect("profiles poisoned");
         let subscription = store
-            .find_subscription(&id)
+            .find_subscription(id)
             .ok_or_else(|| format!("unknown subscription {id}"))?;
         subscription.url.clone()
     };
@@ -262,26 +263,67 @@ pub async fn subscription_refresh(
     let fetched = fetch(&url, device.as_ref()).await?;
     let items = prepare(&fetched.body)?;
 
-    let mut store = state.store.lock().expect("profiles poisoned");
+    let mut store = profiles.store.lock().expect("profiles poisoned");
     let pinned: Vec<String> = store
         .entries
         .iter()
-        .filter(|entry| entry.subscription.as_deref() == Some(id.as_str()) && entry.pinned)
+        .filter(|entry| entry.subscription.as_deref() == Some(id) && entry.pinned)
         .map(|entry| entry.id.clone())
         .collect();
 
-    store.set_subscription_usage(&id, fetched.limit, fetched.used, fetched.expire);
-    store.set_subscription_notice(&id, fetched.notice.clone());
+    store.set_subscription_usage(id, fetched.limit, fetched.used, fetched.expire);
+    store.set_subscription_notice(id, fetched.notice.clone());
     if let Some(title) = fetched.title {
-        store.set_subscription_title(&id, title);
+        store.set_subscription_title(id, title);
     }
-    store.clear_subscription_entries(&id);
-    insert(&mut store, items, &id);
-    for id in pinned {
-        store.set_entry_pinned(&id, true);
+    store.clear_subscription_entries(id);
+    insert(&mut store, items, id);
+    for pinned_id in pinned {
+        store.set_entry_pinned(&pinned_id, true);
     }
-    state.persist(&store)?;
+    profiles.persist(&store)?;
     Ok(views(&store.entries))
+}
+
+#[tauri::command]
+pub async fn subscription_refresh(
+    state: State<'_, Profiles>,
+    settings: State<'_, SettingsStore>,
+    id: String,
+) -> Result<Vec<EntryView>, String> {
+    refresh_one(&state, &settings, &id).await
+}
+
+/// Refresh every saved subscription; one dead panel is logged and skipped so the others still update.
+pub async fn refresh_all(app: &AppHandle) -> Result<(), String> {
+    let profiles = app.state::<Profiles>();
+    let settings = app.state::<SettingsStore>();
+    let ids = profiles.subscription_ids();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let mut updated = false;
+    for id in ids {
+        match refresh_one(&profiles, &settings, &id).await {
+            Ok(_) => updated = true,
+            Err(error) => {
+                let label = profiles.subscription_title(&id).unwrap_or_else(|| id.clone());
+                let _ = app.emit(
+                    LOG_EVENT,
+                    format!("subscription auto-refresh failed ({label}): {error}"),
+                );
+            }
+        }
+    }
+    if updated {
+        let _ = app.emit(SUBSCRIPTIONS_EVENT, ());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn subscriptions_refresh_all(app: AppHandle) -> Result<(), String> {
+    refresh_all(&app).await
 }
 
 #[tauri::command]
@@ -321,6 +363,11 @@ pub fn connect_entry(
 
     let snapshot = settings.snapshot();
     let config = config_for(&entry, &snapshot)?;
+
+    // Put the previous desktop proxy back before replacing the session: a failed start must not leave apps pointed at dead ports.
+    if let Err(error) = proxy.disable() {
+        let _ = app.emit(LOG_EVENT, format!("system proxy: {error}"));
+    }
 
     // Android has no root helper: the core runs as the app user and serves the local proxy ports.
     #[cfg(desktop)]

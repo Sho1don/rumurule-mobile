@@ -133,15 +133,29 @@ function palette(hex, dark) {
 }
 
 let barsDark = null;
+let swapFrames = 0;
 
 function apply() {
   const dark = resolveDark();
+  // Palette swaps replace every color token at once; disabling transitions for
+  // the next two frames stop colors gliding between palettes (and ghosting).
+  root.classList.add("theme-swap");
+  swapFrames += 1;
   root.dataset.theme = dark ? "dark" : "light";
   // Native controls and scrollbars follow the chosen scheme too.
   root.style.colorScheme = dark ? "dark" : "light";
   for (const [name, value] of Object.entries(palette(accent, dark))) {
     root.style.setProperty(name, value);
   }
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      swapFrames -= 1;
+      if (swapFrames <= 0) {
+        swapFrames = 0;
+        root.classList.remove("theme-swap");
+      }
+    });
+  });
   // The phone draws the app under its bars; keep their icons readable.
   if (barsDark !== dark) {
     barsDark = dark;

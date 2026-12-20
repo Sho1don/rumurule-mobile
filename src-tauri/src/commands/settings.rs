@@ -1,13 +1,17 @@
 //! User settings and the device identity used for subscription requests.
 
-use std::{path::PathBuf, sync::Mutex};
+use std::{fs, path::PathBuf, sync::Mutex};
+
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use rumurule_core::{
-    subscription::Device, AppMode, Endpoints, PingKind, PingMode, Settings, SplitTunnel,
-    TunnelMode,
+    subscription::Device, AppMode, PingKind, PingMode, Settings, SplitTunnel,
 };
+#[cfg(desktop)]
+use rumurule_core::{Endpoints, TunnelMode};
 
 use crate::system_proxy::SystemProxy;
 use crate::xray::{Status, XrayManager, LOG_EVENT};
@@ -23,6 +27,10 @@ impl SettingsStore {
             .path()
             .app_config_dir()
             .map_err(|e| format!("cannot resolve config dir: {e}"))?;
+        fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+        #[cfg(unix)]
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("cannot protect {}: {e}", dir.display()))?;
         let path = Settings::path_in(&dir);
         let settings = Settings::load(&path)?;
         settings.save(&path)?;
@@ -75,6 +83,18 @@ pub fn settings_set_hwid(
     Ok(settings.clone())
 }
 
+/// Refresh saved subscriptions on launch and on a schedule.
+#[tauri::command]
+pub fn settings_set_auto_refresh(
+    state: State<'_, SettingsStore>,
+    enabled: bool,
+) -> Result<Settings, String> {
+    let mut settings = state.settings.lock().expect("settings poisoned");
+    settings.auto_refresh = enabled;
+    state.persist(&settings)?;
+    Ok(settings.clone())
+}
+
 /// Apply the desktop proxy for a fresh tunnel, unless the user turned it off.
 #[cfg(desktop)]
 pub fn apply_proxy(
@@ -102,6 +122,7 @@ pub fn apply_proxy(
 }
 
 /// Turn the desktop proxy on or off, applying it right away while connected.
+#[cfg(desktop)]
 #[tauri::command]
 pub fn settings_set_system_proxy(
     app: AppHandle,
@@ -133,6 +154,7 @@ pub fn settings_set_system_proxy(
 }
 
 /// Choose how traffic is captured; a reconnect applies the new mode.
+#[cfg(desktop)]
 #[tauri::command]
 pub fn settings_set_tunnel_mode(
     xray: State<'_, XrayManager>,

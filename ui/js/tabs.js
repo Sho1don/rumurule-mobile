@@ -11,12 +11,23 @@ const SWIPE_MIN = 48;
 const FLICK_DISTANCE = 24;
 const FLICK_TIME = 280;
 
+const DURATION = 250;
+const EASE = "cubic-bezier(0.2, 0, 0, 1)";
+
 const tabs = [...document.querySelectorAll("[data-tab]")];
 const names = tabs.map((tab) => tab.dataset.tab);
 const app = document.querySelector(".app");
 const dock = document.querySelector(".dock");
 
 let drag = null;
+const viewAnimations = new Map();
+
+function reducedMotion() {
+  return (
+    document.documentElement.dataset.motion === "reduced" ||
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
 
 function viewOf(name) {
   return document.querySelector(`#view-${name}`);
@@ -46,33 +57,62 @@ const pill = createDockPill({
   onSelect: (name) => activate(name, { slide: stepTo(name) }),
 });
 
-function playSlide(name, step) {
-  playClass(name, step > 0 ? "slide-from-right" : "slide-from-left", 300);
+function cancelViewAnimation(view) {
+  const animation = viewAnimations.get(view);
+  if (!animation) return;
+  viewAnimations.delete(view);
+  animation.cancel();
 }
 
-function playFade(name) {
-  playClass(name, "fade-through", 300);
-}
-
-// One run only, so the next visit can replay the same class.
-function playClass(name, effect, fallbackMs) {
-  // Clear leftovers: a view hidden mid-animation never fires animationend, so its class would replay on the next visit.
+function clearAnimations() {
   for (const tab of tabs) {
-    viewOf(tab.dataset.tab).classList.remove(
-      "slide-from-right",
-      "slide-from-left",
-      "fade-through",
-    );
+    const view = viewOf(tab.dataset.tab);
+    cancelViewAnimation(view);
+    view.classList.remove("slide-from-right", "slide-from-left", "fade-through");
   }
+}
 
-  const view = viewOf(name);
-  void view.offsetWidth; // force a reflow, or adding the class again does nothing
-  view.classList.add(effect);
+// Web Animations replaces the old class + forced-reflow dance: the animation is
+// attached in the same task the view becomes visible, with an explicit end
+// keyframe, so WebKit never paints a frame of the final state and restarts it.
+function animateView(view, from, to, duration) {
+  cancelViewAnimation(view);
+  if (reducedMotion()) return;
+  const animation = view.animate([from, to], {
+    duration,
+    easing: EASE,
+    fill: "both",
+  });
+  viewAnimations.set(view, animation);
+  const done = () => {
+    if (viewAnimations.get(view) === animation) viewAnimations.delete(view);
+    animation.cancel();
+  };
+  animation.addEventListener("finish", done, { once: true });
+  animation.addEventListener("cancel", () => {
+    if (viewAnimations.get(view) === animation) viewAnimations.delete(view);
+  });
+}
 
-  const clear = () => view.classList.remove(effect);
-  view.addEventListener("animationend", clear, { once: true });
-  // Fallback for animations cancelled by a hidden view.
-  setTimeout(clear, fallbackMs);
+// Shared axis X: the incoming view travels from the swipe direction while fading in, which keeps the section order.
+function playSlide(name, step) {
+  const offset = step > 0 ? 30 : -30;
+  animateView(
+    viewOf(name),
+    { opacity: 0, transform: `translateX(${offset}px)` },
+    { opacity: 1, transform: "translateX(0)" },
+    DURATION,
+  );
+}
+
+// Fade through: a check has no direction, so the view surfaces from 92% scale like the M3 pattern.
+function playFade(name) {
+  animateView(
+    viewOf(name),
+    { opacity: 0, transform: "scale(0.92)" },
+    { opacity: 1, transform: "scale(1)" },
+    DURATION,
+  );
 }
 
 // Scroll offsets per section: closing to the tray kills the web process, so the DOM comes back empty.
@@ -114,6 +154,7 @@ function restoreScroll(name, tries = 0) {
 
 function activate(name, { persist = true, slide = 0, fade = false } = {}) {
   if (!names.includes(name)) return;
+  const previous = activeTab();
 
   for (const tab of tabs) {
     const selected = tab.dataset.tab === name;
@@ -135,9 +176,13 @@ function activate(name, { persist = true, slide = 0, fade = false } = {}) {
   restoreScroll(name);
 
   // Swipe and dock tap carry a direction, a check fades, the first restore animates nothing.
-  if (slide) playSlide(name, slide);
-  else if (fade) playFade(name);
-  else viewOf(name).classList.remove("slide-from-right", "slide-from-left", "fade-through");
+  if (slide || fade) {
+    clearAnimations();
+    if (slide) playSlide(name, slide);
+    else playFade(name);
+  } else if (previous !== name) {
+    clearAnimations();
+  }
 
   document.dispatchEvent(new CustomEvent("viewchange", { detail: name }));
 }
@@ -195,18 +240,24 @@ function endDrag(event, cancelled = false) {
   drag = null;
   if (event.pointerId !== id) return;
 
-  releaseView(view);
-  if (cancelled || axis !== "x") return;
+  if (cancelled || axis !== "x") {
+    releaseView(view);
+    return;
+  }
 
   const dx = event.clientX - x;
   const elapsed = performance.now() - time;
   const flick = Math.abs(dx) > FLICK_DISTANCE && elapsed < FLICK_TIME;
   const passed = Math.abs(dx) > Math.min(90, Math.max(SWIPE_MIN, window.innerWidth * 0.1)) || flick;
-  if (!passed) return;
-
   const step = dx < 0 ? 1 : -1;
-  const target = adjacent(name, step);
-  if (target) activate(target, { slide: step });
+  const target = passed ? adjacent(name, step) : null;
+  if (target) {
+    activate(target, { slide: step });
+    // The outgoing view is already hidden; clear its drag transform without starting a transition.
+    releaseView(view);
+  } else {
+    releaseView(view);
+  }
 }
 
 // For callers outside the dock, e.g. after starting a check.
@@ -258,11 +309,26 @@ export function initTabs() {
 
   document.addEventListener("keydown", (event) => {
     if (!event.target.matches("[data-tab]")) return;
-    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-    if (!step) return;
-    event.preventDefault();
     const index = names.indexOf(event.target.dataset.tab);
-    const next = tabs[(index + step + tabs.length) % tabs.length];
+    const last = tabs.length - 1;
+    let nextIndex = null;
+    let step = 0;
+    if (event.key === "ArrowRight") {
+      nextIndex = (index + 1) % tabs.length;
+      step = 1;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex = (index - 1 + tabs.length) % tabs.length;
+      step = -1;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+      step = index === 0 ? 0 : -1;
+    } else if (event.key === "End") {
+      nextIndex = last;
+      step = index === last ? 0 : 1;
+    }
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const next = tabs[nextIndex];
     activate(next.dataset.tab, { slide: step });
     next.focus();
   });

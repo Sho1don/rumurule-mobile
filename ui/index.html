@@ -45,7 +45,7 @@
       <span class="badge" id="state" data-state="offline" data-i18n="state.offline">offline</span>
     </header>
 
-    <section id="view-home" class="view">
+    <section id="view-home" class="view" role="tabpanel" aria-labelledby="tab-home">
       <div class="card">
         <div class="row between">
           <h2 data-i18n="home.title">Connection</h2>
@@ -54,15 +54,19 @@
         <div class="home-body">
           <span id="home-server" class="home-server" data-i18n="home.noServer">No server selected</span>
           <span id="home-meta" class="muted" data-i18n="home.addSubscription">Add a subscription in the Servers tab.</span>
-          <span id="home-uptime" class="home-uptime" hidden>00:00:00</span>
-          <span id="home-wave" class="home-wave" data-phase="idle" hidden
-            role="progressbar" data-i18n-aria="home.connectingAria" aria-label="Connecting" aria-valuemin="0" aria-valuemax="100">
-            <span class="wave-track" aria-hidden="true"></span>
-            <svg class="wave-path" viewBox="0 0 320 16" preserveAspectRatio="none" aria-hidden="true">
-              <path pathLength="1" fill="none"></path>
-            </svg>
-            <span class="wave-stop" aria-hidden="true"></span>
-          </span>
+          <div id="home-session" class="home-session" data-open="false">
+            <div class="home-session-inner">
+              <span id="home-uptime" class="home-uptime" hidden>00:00:00</span>
+              <span id="home-wave" class="home-wave" data-phase="idle" hidden
+                role="progressbar" data-i18n-aria="home.connectingAria" aria-label="Connecting" aria-valuemin="0" aria-valuemax="100">
+                <span class="wave-track" aria-hidden="true"></span>
+                <svg class="wave-path" viewBox="0 0 320 16" preserveAspectRatio="none" aria-hidden="true">
+                  <path pathLength="1" fill="none"></path>
+                </svg>
+                <span class="wave-stop" aria-hidden="true"></span>
+              </span>
+            </div>
+          </div>
         </div>
         <div id="home-error" class="home-error" role="alert" hidden>
           <svg class="home-error-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -85,7 +89,7 @@
       </div>
     </section>
 
-    <section id="view-servers" class="view" data-active="true">
+    <section id="view-servers" class="view" role="tabpanel" aria-labelledby="tab-servers">
       <div class="card">
         <div class="row between">
           <h2 data-i18n="servers.title">Servers</h2>
@@ -103,7 +107,7 @@
       </div>
     </section>
 
-    <section id="view-settings" class="view">
+    <section id="view-settings" class="view" role="tabpanel" aria-labelledby="tab-settings">
       <div class="card">
         <div class="row between">
           <h2 data-i18n="settings.title">Settings</h2>
@@ -140,6 +144,18 @@
           </div>
         </div>
         <div class="divider"></div>
+        <div class="row between">
+          <h3 class="section-title" data-i18n="settings.subscriptions">Subscriptions</h3>
+        </div>
+        <label class="switch">
+          <span class="item-main">
+            <span class="item-title"><span data-i18n="settings.autoRefresh">Auto-refresh</span><span
+              class="hint" data-i18n-title="settings.autoRefreshHint"
+              title="Refresh subscriptions on launch and every 30 minutes.">i</span></span>
+          </span>
+          <input id="auto-refresh-toggle" type="checkbox">
+        </label>
+        <div class="divider"></div>
         <div class="row between tun-only">
           <h3 class="section-title" data-i18n="settings.tunnel">Tunnel</h3>
           <span class="status-line">
@@ -160,7 +176,7 @@
             <span class="item-title-row">
               <span class="item-title" data-i18n="settings.health">Server health</span>
               <span class="hint" data-i18n-title="settings.healthHint"
-                title="Probe every server through the tunnel with the current split rules. The marks appear in Servers.">i</span>
+                title="Probe every server through the tunnel. The marks appear in Servers.">i</span>
             </span>
           </span>
           <button id="check-all" class="tonal icon-only" type="button"
@@ -354,7 +370,7 @@
       </div>
     </section>
 
-    <section id="view-logs" class="view">
+    <section id="view-logs" class="view" role="tabpanel" aria-labelledby="tab-logs">
       <div class="card logs">
         <div class="row between">
           <h2 data-i18n="logs.title">Xray log</h2>
@@ -367,8 +383,8 @@
 
   <nav class="dock" role="tablist" data-i18n-aria="dock.label" aria-label="Sections">
     <span class="dock-pill" aria-hidden="true" hidden></span>
-    <button class="tab" type="button" role="tab" data-tab="home"
-      aria-controls="view-home" aria-selected="false">
+    <button class="tab" type="button" role="tab" id="tab-home" data-tab="home"
+      aria-controls="view-home" aria-selected="true" tabindex="0">
       <span class="tab-icon" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
           stroke-linecap="round" stroke-linejoin="round">
@@ -379,8 +395,8 @@
       <span data-i18n="dock.connect">Connect</span>
     </button>
 
-    <button class="tab" type="button" role="tab" data-tab="servers"
-      aria-controls="view-servers" aria-selected="true">
+    <button class="tab" type="button" role="tab" id="tab-servers" data-tab="servers"
+      aria-controls="view-servers" aria-selected="false" tabindex="-1">
       <span class="tab-icon" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
           stroke-linecap="round" stroke-linejoin="round">
@@ -392,8 +408,8 @@
       <span data-i18n="dock.servers">Servers</span>
     </button>
 
-    <button class="tab" type="button" role="tab" data-tab="settings"
-      aria-controls="view-settings" aria-selected="false">
+    <button class="tab" type="button" role="tab" id="tab-settings" data-tab="settings"
+      aria-controls="view-settings" aria-selected="false" tabindex="-1">
       <span class="tab-icon" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
           stroke-linecap="round" stroke-linejoin="round">
@@ -405,8 +421,8 @@
       <span data-i18n="dock.settings">Settings</span>
     </button>
 
-    <button class="tab" type="button" role="tab" data-tab="logs"
-      aria-controls="view-logs" aria-selected="false">
+    <button class="tab" type="button" role="tab" id="tab-logs" data-tab="logs"
+      aria-controls="view-logs" aria-selected="false" tabindex="-1">
       <span class="tab-icon" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
           stroke-linecap="round" stroke-linejoin="round">
@@ -437,7 +453,7 @@
   <div id="menu" class="menu" role="menu" hidden></div>
 
   <div id="welcome" class="welcome" hidden>
-    <div class="welcome-card" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+    <div class="welcome-card" role="dialog" aria-modal="true" aria-labelledby="welcome-title" tabindex="-1">
       <img class="welcome-mark" src="icon.png" alt="">
       <h2 id="welcome-title" data-i18n="welcome.title">Hello</h2>
       <p class="muted" data-i18n="welcome.text">
@@ -477,7 +493,7 @@
   </div>
 
   <div id="modal" class="modal" hidden>
-    <form id="modal-form" class="dialog" autocomplete="off">
+    <form id="modal-form" class="dialog" autocomplete="off" role="dialog" aria-modal="true" aria-labelledby="modal-title">
       <h2 id="modal-title">Rename</h2>
       <label class="field">
         <span class="field-label" id="modal-label" data-i18n="modal.name">Name</span>
@@ -491,6 +507,7 @@
   </div>
 
   <div id="notice" class="notice" role="status" data-visible="false"></div>
+  <div id="announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 
   <script type="module" src="js/main.js"></script>
 </body>

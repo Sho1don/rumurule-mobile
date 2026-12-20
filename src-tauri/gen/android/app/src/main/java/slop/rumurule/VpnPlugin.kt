@@ -12,15 +12,18 @@ import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.SystemClock
+import android.provider.Settings
+import android.util.Base64
 import app.tauri.annotation.Command
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSArray
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
-import androidx.core.view.WindowInsetsControllerCompat
 import app.tauri.plugin.PluginManager
-import android.util.Base64
+import androidx.core.content.FileProvider
+import androidx.core.view.WindowInsetsControllerCompat
 import java.io.ByteArrayOutputStream
+import java.io.File
 
 /**
  * Bridge between the Rust connection flow and [RumuVpnService].
@@ -177,17 +180,85 @@ class VpnPlugin(private val host: Activity) : Plugin(host) {
   fun open(invoke: Invoke) {
     val args = invoke.parseArgs(OpenArgs::class.java)
     val url = args.url.trim()
-    if (!url.startsWith("https://") && !url.startsWith("http://") && !url.startsWith("tg://")) {
+    val parsed = Uri.parse(url)
+    val scheme = parsed.scheme?.lowercase()
+    if (scheme != "https" && scheme != "http" && scheme != "tg") {
       invoke.reject("unsupported link")
       return
     }
     try {
-      val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+      val activity = activity()
+      val intent = Intent(Intent.ACTION_VIEW, parsed)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-      activity().startActivity(intent)
+      if (scheme == "http" || scheme == "https") {
+        // Web links belong in the default browser, not in an implicit chooser or in this app.
+        val browser = defaultBrowser(activity)
+        if (browser == null) {
+          invoke.reject("no browser found")
+          return
+        }
+        intent.setPackage(browser)
+        if (activity.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY) == null) {
+          invoke.reject("no browser found")
+          return
+        }
+      }
+      activity.startActivity(intent)
       invoke.resolve()
     } catch (error: Throwable) {
       invoke.reject(error.message ?: "no app handles this link")
+    }
+  }
+
+  /** The system default browser: the resolved https handler, or the first browser that handles https. */
+  private fun defaultBrowser(activity: Activity): String? {
+    val probe = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com"))
+      .addCategory(Intent.CATEGORY_BROWSABLE)
+    val manager = activity.packageManager
+    val resolved = manager.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY)
+      ?.activityInfo?.packageName
+        ?.takeIf { it != activity.packageName && it != "android" }
+    if (resolved != null) return resolved
+    return manager.queryIntentActivities(probe, PackageManager.MATCH_DEFAULT_ONLY)
+      .firstOrNull { it.activityInfo.packageName != activity.packageName && it.activityInfo.packageName != "android" }
+      ?.activityInfo?.packageName
+  }
+
+  /** Opens the system package installer for a verified update, or its one-time permission screen. */
+  @Command
+  fun install(invoke: Invoke) {
+    val activity = activity()
+    val args = invoke.parseArgs(InstallArgs::class.java)
+    if (
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+        !activity.packageManager.canRequestPackageInstalls()
+    ) {
+      try {
+        val settings = Intent(
+          Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+          Uri.parse("package:${activity.packageName}"),
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        activity.startActivity(settings)
+      } catch (_: Throwable) {
+      }
+      invoke.resolve(JSObject().put("needsPermission", true))
+      return
+    }
+    try {
+      val file = File(args.path)
+      if (!file.isFile) {
+        invoke.reject("update file is missing")
+        return
+      }
+      val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", file)
+      val intent = Intent(Intent.ACTION_VIEW)
+        .setDataAndType(uri, "application/vnd.android.package-archive")
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      intent.clipData = android.content.ClipData.newRawUri("", uri)
+      activity.startActivity(intent)
+      invoke.resolve(JSObject().put("needsPermission", false))
+    } catch (error: Throwable) {
+      invoke.reject(error.message ?: "cannot open the package installer")
     }
   }
 
@@ -216,6 +287,9 @@ class VpnPlugin(private val host: Activity) : Plugin(host) {
 
 /** Arguments for [VpnPlugin.open]. */
 data class OpenArgs(val url: String = "")
+
+/** Arguments for [VpnPlugin.install]. */
+data class InstallArgs(val path: String = "")
 
 /** Arguments for [VpnPlugin.bars]. */
 data class BarsArgs(val dark: Boolean = false)

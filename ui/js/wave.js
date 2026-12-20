@@ -13,6 +13,8 @@ const PROGRESS_MS = 260;
 const CYCLE_MS = 1800;
 // Keep in sync with the wave-drift animation duration in components.css.
 const SETTLE_MS = 420;
+// Disconnect exit: retract and flatten before the card collapses back to its offline height.
+const STOP_MS = 320;
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const smooth = (t) => t * t * (3 - 2 * t);
@@ -66,6 +68,20 @@ export function createWave(root) {
   let wavelengthMorphAt = 0;
   // A live session hands the drift to CSS once the settle has finished.
   let live = false;
+  let stopStart = 0;
+  let stopOffset = 0;
+
+  function motionReduced() {
+    return reduced.matches || document.documentElement.dataset.motion === "reduced";
+  }
+
+  function liveShift() {
+    const transform = getComputedStyle(path).transform;
+    const match = /matrix\(([^)]+)\)/.exec(transform);
+    if (!match) return 0;
+    const parts = match[1].split(",").map(Number);
+    return Number.isFinite(parts[4]) ? parts[4] : 0;
+  }
 
   function paint(now) {
     if (!width) return;
@@ -97,7 +113,10 @@ export function createWave(root) {
 
     const wavelength =
       phase === "connecting" ? WAVELENGTH_INDETERMINATE : wavelengthAt(now);
-    path.setAttribute("d", wavePath(width, amplitude, wavelength));
+    path.setAttribute(
+      "d",
+      wavePath(width, amplitude, wavelength, phase === "stopping" ? stopOffset : 0),
+    );
 
     if (phase === "connecting") {
       // A segment enters from the left, stretches while it crosses and shrinks as it leaves; both ends extend past the path, so no part of the loop snaps back into view.
@@ -115,7 +134,10 @@ export function createWave(root) {
       path.style.strokeDashoffset = "0";
       path.style.opacity = progress > 0.002 ? "1" : "0";
 
-      if (progress >= 0.998) {
+      if (phase === "stopping") {
+        // Only the live wave drains; the static track stays hidden during the exit.
+        track.style.opacity = "0";
+      } else if (progress >= 0.998) {
         track.style.opacity = "0";
       } else {
         track.style.opacity = "1";
@@ -138,6 +160,17 @@ export function createWave(root) {
     if (phase === "connecting") {
       paint(now);
       active = true;
+    } else if (phase === "stopping") {
+      const t = clamp((now - stopStart) / (motionReduced() ? 1 : STOP_MS), 0, 1);
+      const eased = smooth(t);
+      progress = progressFrom * (1 - eased);
+      amplitude = amplitudeFrom * (1 - eased);
+      if (t >= 1) {
+        progress = 0;
+        amplitude = 0;
+      }
+      paint(now);
+      active = t < 1;
     } else {
       if (progress !== progressTo) {
         const t = clamp((now - progressStart) / (reduced.matches ? 1 : PROGRESS_MS), 0, 1);
@@ -204,12 +237,38 @@ export function createWave(root) {
     phase = nextPhase;
 
     if (changed) {
+      const wasLive = live;
+      const shift = wasLive ? liveShift() : 0;
       root.dataset.phase = phase;
       root.hidden = phase === "idle";
       if (phase !== "connected" && live) {
         // Leave the CSS drift behind and let the next phase own the path again.
         live = false;
         delete root.dataset.live;
+      }
+      if (phase === "stopping") {
+        const now = performance.now();
+        let startProgress = 1;
+        let startAmplitude = AMPLITUDE;
+        if (previous === "connected" && !wasLive) {
+          // Stopped during the settle: continue from the shape painted on screen.
+          const settle = clamp((now - settleStart) / (reduced.matches ? 1 : SETTLE_MS), 0, 1);
+          const eased = 1 - (1 - settle) ** 3;
+          startAmplitude = settleAmplitudeFrom + (AMPLITUDE - settleAmplitudeFrom) * eased;
+          startProgress = settleProgressFrom + (1 - settleProgressFrom) * eased;
+        } else if (previous !== "connected" && previous !== "determinate") {
+          startProgress = progress;
+          startAmplitude = amplitude;
+        }
+        progress = startProgress;
+        progressFrom = startProgress;
+        progressTo = 0;
+        amplitude = startAmplitude;
+        amplitudeFrom = startAmplitude;
+        amplitudeTo = 0;
+        stopStart = now;
+        stopOffset = shift;
+        wavelengthMorphAt = 0;
       }
       if (phase === "connected") {
         // Freeze progress and amplitude where the connect animation left them; the settle continues from exactly that shape.

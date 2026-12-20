@@ -6,21 +6,6 @@ dist/
 node_modules/
 src-tauri/gen/schemas/
 
-# makepkg leaves these next to the PKGBUILD.
-packaging/src/
-packaging/pkg/
-packaging/*.tar.gz
-packaging/*.zip
-packaging/*.pkg.tar.zst
-packaging/*.deb
-packaging/*.rpm
-# makepkg keeps its VCS mirror next to the recipe.
-packaging/RumuRule/
-
-# Generated for the AUR upload and the release asset.
-packaging/.SRCINFO
-packaging/*.sha256
-
 # Android build outputs and the generated project wiring.
 src-tauri/gen/android/build/
 src-tauri/gen/android/app/build/

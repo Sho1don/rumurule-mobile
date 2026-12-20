@@ -118,6 +118,30 @@ pub fn open(app: &AppHandle, url: &str) -> Result<(), String> {
 }
 
 #[cfg(target_os = "android")]
+#[derive(Serialize)]
+struct InstallArgs<'a> {
+    path: &'a str,
+}
+
+#[cfg(target_os = "android")]
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct InstallOutcome {
+    #[serde(default)]
+    needs_permission: bool,
+}
+
+/// Open the system package installer for a verified update; true means the user must allow unknown app sources first.
+#[cfg(target_os = "android")]
+pub fn install_update(app: &AppHandle, path: &str) -> Result<bool, String> {
+    app.state::<Vpn<tauri::Wry>>()
+        .0
+        .run_mobile_plugin::<InstallOutcome>("install", InstallArgs { path })
+        .map(|outcome| outcome.needs_permission)
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "android")]
 pub fn theme(app: &AppHandle) -> Result<AndroidTheme, String> {
     app.state::<Vpn<tauri::Wry>>()
         .0

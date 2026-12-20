@@ -8,6 +8,7 @@ import { appendLog } from "./log.js";
 import { openWelcome } from "./welcome.js";
 
 const proxyToggle = document.querySelector("#proxy-toggle");
+const autoRefreshToggle = document.querySelector("#auto-refresh-toggle");
 const pingKinds = [...document.querySelectorAll('input[name="ping-kind"]')];
 const pingMode = document.querySelector("#ping-mode");
 const pingUrl = document.querySelector("#ping-url");
@@ -92,6 +93,7 @@ const PRESET_ENTRIES = new Set(
 function render(settings) {
   current = settings;
   proxyToggle.checked = settings.systemProxy;
+  autoRefreshToggle.checked = settings.autoRefresh !== false;
 
   for (const radio of pingKinds) {
     radio.checked = radio.value === settings.pingKind;
@@ -142,6 +144,7 @@ async function saveSplit() {
 }
 
 async function refreshPrereqs() {
+  if (document.body.classList.contains("mobile")) return;
   try {
     const setup = await invoke("setup_state").catch(() => null);
     setupInstalled = setup?.installed === true && setup?.userMatches === true;
@@ -193,6 +196,13 @@ async function savePing() {
 let themeIndex = 0;
 let themeAnim = null;
 
+function reducedMotion() {
+  return (
+    document.documentElement.dataset.motion === "reduced" ||
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
 // Same sliding indicator as the language switch, with three segments.
 function paintTheme(value, animate = false) {
   const index = Math.max(
@@ -200,7 +210,10 @@ function paintTheme(value, animate = false) {
     themeButtons.findIndex((button) => button.dataset.theme === value),
   );
   for (const button of themeButtons) {
-    button.setAttribute("aria-checked", String(button.dataset.theme === value));
+    const selected = button.dataset.theme === value;
+    button.setAttribute("aria-checked", String(selected));
+    // Roving tabindex: the group is one Tab stop, arrows move between options.
+    button.tabIndex = selected ? 0 : -1;
   }
   themeSwitch.dataset.selected = value;
   if (themePill) {
@@ -208,7 +221,7 @@ function paintTheme(value, animate = false) {
     const to = index * 100;
     themeAnim?.cancel();
     themePill.style.transform = `translateX(${to}%)`;
-    if (animate && from !== to) {
+    if (animate && from !== to && !reducedMotion()) {
       themeAnim = themePill.animate(
         [
           { transform: `translateX(${from}%) scaleX(1)` },
@@ -230,14 +243,21 @@ export async function initSettings() {
   for (const button of themeButtons) {
     button.addEventListener("click", () => setTheme(button.dataset.theme));
     button.addEventListener("keydown", (event) => {
-      const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-      if (!step) return;
+      const index = themeButtons.indexOf(button);
+      const last = themeButtons.length - 1;
+      let nextIndex = null;
+      if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+        nextIndex = (index + 1) % themeButtons.length;
+      } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+        nextIndex = (index - 1 + themeButtons.length) % themeButtons.length;
+      } else if (event.key === "Home") {
+        nextIndex = 0;
+      } else if (event.key === "End") {
+        nextIndex = last;
+      }
+      if (nextIndex === null) return;
       event.preventDefault();
-      const next =
-        themeButtons[
-          (themeButtons.indexOf(button) + step + themeButtons.length) %
-            themeButtons.length
-        ];
+      const next = themeButtons[nextIndex];
       next.focus();
       setTheme(next.dataset.theme);
     });
@@ -273,6 +293,23 @@ export async function initSettings() {
       );
     } catch (error) {
       proxyToggle.checked = current?.systemProxy ?? true;
+      appendLog(`settings error: ${error}`);
+    }
+  });
+
+  autoRefreshToggle.addEventListener("change", async () => {
+    const enabled = autoRefreshToggle.checked;
+    try {
+      render(await invoke("settings_set_auto_refresh", { enabled }));
+      appendLog(`subscription auto-refresh ${enabled ? "enabled" : "disabled"}`);
+      // Turning it on should update stale days and usage right away instead of waiting for the next schedule.
+      if (enabled) {
+        invoke("subscriptions_refresh_all").catch((error) =>
+          appendLog(`subscription refresh error: ${error}`),
+        );
+      }
+    } catch (error) {
+      autoRefreshToggle.checked = current?.autoRefresh !== false;
       appendLog(`settings error: ${error}`);
     }
   });

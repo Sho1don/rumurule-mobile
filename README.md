@@ -18,12 +18,13 @@ Every release is signed with the same key, so a new version installs over the cu
 
 - Imports `vless://`, `vmess://`, `trojan://`, `ss://` and `hysteria2://` links, or a subscription URL. Both link lists (plain or base64) and JSON configs are accepted.
 - Keeps the panel's own subscription block: status, announcement, traffic and expiry, when the panel sends them.
+- Refreshes saved subscriptions on launch and every 30 minutes while the app process is alive; automatic refresh can be turned off in Settings.
 - Per-app filter: send only the chosen apps through the tunnel, or everything except them.
 - Split tunneling by domain, IP address or CIDR, in **Bypass** or **Only** mode.
 - Latency checks: an HTTP request through the server, a TCP handshake, or system ICMP.
 - Material You color from the wallpaper, light/dark/system themes, English and Russian.
 - Quick Settings tile: connect and disconnect without opening the app.
-- Checks GitHub for a newer release and offers to download it.
+- Checks GitHub for a newer release, downloads and verifies the APK in-app, and opens the system installer; the release page stays as a fallback.
 
 ## How it connects
 

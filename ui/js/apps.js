@@ -243,10 +243,17 @@ function renderBody() {
   filterRows();
 }
 
+function reducedMotion() {
+  return (
+    document.documentElement.dataset.motion === "reduced" ||
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
 function animatePill(from, to) {
   if (!refs?.pill) return;
   refs.pill.style.transform = `translateX(${to * 100}%)`;
-  if (from === to) return;
+  if (from === to || reducedMotion()) return;
   refs.pill.animate(
     [
       { transform: `translateX(${from * 100}%) scaleX(1)` },

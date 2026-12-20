@@ -44,49 +44,26 @@
   gap: var(--gap);
 }
 
-/* Shared axis X: the incoming view travels from the swipe direction while fading in, which keeps the section order. */
-@keyframes shared-axis-from-right {
-  from {
-    opacity: 0;
-    transform: translateX(30px);
-  }
-}
-
-@keyframes shared-axis-from-left {
-  from {
-    opacity: 0;
-    transform: translateX(-30px);
-  }
-}
-
-/* Fade through: a check has no direction, so the view surfaces from 92% scale like the M3 pattern. */
-@keyframes fade-through-in {
-  from {
-    opacity: 0;
-    transform: scale(0.92);
-  }
-}
-
-.view.slide-from-right {
-  animation: shared-axis-from-right var(--md-duration-md) var(--md-easing-emphasized);
-}
-
-.view.slide-from-left {
-  animation: shared-axis-from-left var(--md-duration-md) var(--md-easing-emphasized);
-}
-
-.view.fade-through {
-  animation: fade-through-in var(--md-duration-md) var(--md-easing-emphasized);
+/* Theme swaps replace every palette variable at once; suppressing transitions for
+   those frames keeps colors from cross-fading and leaves shape and position motion intact. */
+html.theme-swap *,
+html.theme-swap *::before,
+html.theme-swap *::after {
+  transition: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .view {
+  .view,
+  .collapse-body,
+  .collapse-inner,
+  .notice,
+  .group-usage-fill,
+  .home-session,
+  .home-session-inner {
     transition: none;
   }
 
-  .view.slide-from-right,
-  .view.slide-from-left,
-  .view.fade-through {
+  .home-leaving .home-uptime {
     animation: none;
   }
 }
@@ -95,9 +72,16 @@
 html[data-motion="reduced"] .view,
 html[data-motion="reduced"] .menu,
 html[data-motion="reduced"] .modal,
-html[data-motion="reduced"] .view.slide-from-right,
-html[data-motion="reduced"] .view.slide-from-left,
-html[data-motion="reduced"] .view.fade-through {
+html[data-motion="reduced"] .subpage,
+html[data-motion="reduced"] .subpage-scrim,
+html[data-motion="reduced"] .subpage-content,
+html[data-motion="reduced"] .collapse-body,
+html[data-motion="reduced"] .collapse-inner,
+html[data-motion="reduced"] .notice,
+html[data-motion="reduced"] .group-usage-fill,
+html[data-motion="reduced"] .home-session,
+html[data-motion="reduced"] .home-session-inner,
+html[data-motion="reduced"] .home-leaving .home-uptime {
   animation: none !important;
   transition: none !important;
 }

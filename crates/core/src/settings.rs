@@ -5,6 +5,9 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
+
 /// Settings file name inside the application config directory.
 pub const FILE_NAME: &str = "settings.json";
 
@@ -134,6 +137,9 @@ pub struct Settings {
     /// Android package names the app filter applies to.
     #[serde(default)]
     pub apps: Vec<String>,
+    /// Refresh saved subscriptions on launch and on a schedule.
+    #[serde(default = "default_true")]
+    pub auto_refresh: bool,
 }
 
 impl Default for Settings {
@@ -151,6 +157,7 @@ impl Default for Settings {
             split: SplitTunnel::default(),
             app_mode: AppMode::default(),
             apps: Vec::new(),
+            auto_refresh: true,
         }
     }
 }
@@ -173,12 +180,25 @@ impl Settings {
         }
     }
 
+    /// Write settings atomically and readable only by the owner.
     pub fn save(&self, path: &Path) -> Result<(), String> {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
         let body = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
-        fs::write(path, body).map_err(|e| e.to_string())
+        let tmp = path.with_extension("json.tmp");
+        let _ = fs::remove_file(&tmp);
+        {
+            let mut options = fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            options.mode(0o600);
+            let mut file = options.open(&tmp).map_err(|e| e.to_string())?;
+            use std::io::Write;
+            file.write_all(&body).map_err(|e| e.to_string())?;
+            file.sync_all().map_err(|e| e.to_string())?;
+        }
+        fs::rename(&tmp, path).map_err(|e| e.to_string())
     }
 
     /// Fresh device id; the user can reset it when a panel keeps the old binding.
@@ -206,6 +226,7 @@ mod tests {
         assert_eq!(settings.tunnel_mode, TunnelMode::Proxy);
         assert!(!settings.show_address);
         assert!(!settings.developer_mode);
+        assert!(settings.auto_refresh);
         assert!(settings.ping_url.starts_with("https://"));
     }
 
@@ -221,6 +242,12 @@ mod tests {
 
         assert_eq!(loaded.hwid, settings.hwid);
         assert!(loaded.hwid_enabled);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -233,6 +260,21 @@ mod tests {
         assert_eq!(settings.ping_kind, PingKind::Tcp);
         assert_eq!(settings.tunnel_mode, TunnelMode::Proxy);
         assert!(!settings.show_address);
+        assert!(settings.auto_refresh);
+    }
+
+    #[test]
+    fn auto_refresh_roundtrips_when_disabled() {
+        let dir = std::env::temp_dir().join("rumurule-settings-auto-refresh-test");
+        let path = Settings::path_in(&dir);
+        let _ = fs::remove_dir_all(&dir);
+
+        let mut settings = Settings::default();
+        settings.auto_refresh = false;
+        settings.save(&path).unwrap();
+        let loaded = Settings::load(&path).unwrap();
+        assert!(!loaded.auto_refresh);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

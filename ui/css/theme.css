@@ -23,6 +23,19 @@
   --md-on-error-container: #410002;
   --md-success: #2e6b40;
   --md-warning: #8a5a00;
+  --md-on-accent: #ffffff;
+  --md-success-action: #237a45;
+  --md-on-success-action: #ffffff;
+  --md-scrim: rgb(0 0 0 / 45%);
+  --md-scrim-strong: rgb(0 0 0 / 55%);
+  --md-state-hover: rgb(0 0 0 / 8%);
+  --md-shadow-soft: 0 10px 30px rgb(0 0 0 / 22%);
+  --md-shadow-dock: 0 10px 30px rgb(0 0 0 / 0.32), 0 2px 6px rgb(0 0 0 / 0.22);
+  --md-shadow-menu: 0 12px 32px rgb(0 0 0 / 35%);
+  --md-shadow-dialog: 0 18px 48px rgb(0 0 0 / 45%);
+  --md-shadow-bubble: 0 10px 26px rgb(0 0 0 / 0.35), 0 2px 6px rgb(0 0 0 / 0.22);
+  --md-shadow-welcome: 0 22px 60px rgb(0 0 0 / 45%);
+  --md-shadow-sheet: -24px 0 64px rgb(0 0 0 / 30%);
 
   /* Fluid spacing: one value drives the whole layout. */
   --gap: clamp(10px, 1.6vw, 16px);

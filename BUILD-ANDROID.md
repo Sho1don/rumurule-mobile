@@ -43,7 +43,7 @@ Drop `--debug` to build the unsigned release APK, then sign it with the release 
 tauri android build --apk --target aarch64
 scripts/sign-release.sh \
   src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk \
-  rumurule-mobile-1.0.1.apk
+  rumurule-mobile-1.0.2.apk
 ```
 
 The script aligns the APK, signs it and writes a `.sha256` file next to it. Every release must use the same key, otherwise Android refuses to install it over the previous version. The debug APK is signed with the local debug key, so it cannot be installed over a release build without uninstalling first.

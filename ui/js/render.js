@@ -106,15 +106,29 @@ function iconButton(action, icon, title, { id, subscription, danger = false } = 
   return button;
 }
 
+function paintCheckMark(mark, check) {
+  mark.dataset.state = check.state;
+  mark.innerHTML = ICONS[check.state] ?? ICONS.checking;
+  const title = checkTitle(check);
+  mark.title = title;
+  mark.setAttribute("aria-label", title);
+}
+
 function checkMark(entry, checks) {
   const check = checks.get(entry.id);
   if (!check) return null;
   const mark = el("span", "check-mark");
-  mark.dataset.state = check.state;
   mark.dataset.checkId = entry.id;
-  mark.innerHTML = ICONS[check.state] ?? ICONS.checking;
-  mark.title = checkTitle(check);
+  paintCheckMark(mark, check);
   return mark;
+}
+
+// Repaint one existing mark while a check runs; a collapsed or removed row simply has nothing to update.
+export function paintCheck(entryId, check) {
+  if (!entryId || !check) return;
+  const mark = serversRoot.querySelector(`.check-mark[data-check-id="${entryId}"]`);
+  if (!mark) return;
+  paintCheckMark(mark, check);
 }
 
 function checkTitle(check) {
@@ -136,7 +150,9 @@ function pingButton(entry, pings) {
   button.dataset.action = "ping";
   button.dataset.pingId = entry.id;
   button.dataset.state = pingTone(state);
-  button.title = state?.error ?? t("ping.measure", { kind: "TCP" });
+  button.title = state?.skipped
+    ? t("ping.udpHint")
+    : (state?.error ?? t("ping.measure", { kind: "TCP" }));
   return button;
 }
 

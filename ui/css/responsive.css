@@ -71,8 +71,12 @@
     width: auto;
   }
 
+  .item-actions .icon-button {
+    width: var(--tap);
+  }
+
   .ping {
-    min-width: 0;
+    min-width: var(--tap);
     padding: 4px 6px;
   }
 

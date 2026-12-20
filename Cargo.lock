@@ -3331,7 +3331,7 @@ dependencies = [
 
 [[package]]
 name = "rumurule"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "android_logger",
  "clap",
@@ -3344,6 +3344,7 @@ dependencies = [
  "rumurule-core",
  "serde",
  "serde_json",
+ "sha2",
  "tauri",
  "tauri-build",
  "tokio",
@@ -3355,7 +3356,7 @@ dependencies = [
 
 [[package]]
 name = "rumurule-core"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "base64 0.22.1",
  "percent-encoding",
@@ -3367,14 +3368,6 @@ dependencies = [
  "tokio",
  "url",
  "uuid",
-]
-
-[[package]]
-name = "rumurule-helper"
-version = "1.0.1"
-dependencies = [
- "libc",
- "serde_json",
 ]
 
 [[package]]

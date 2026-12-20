@@ -4,6 +4,7 @@ use std::{
     collections::VecDeque,
     fs,
     net::{TcpListener, TcpStream, ToSocketAddrs},
+    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{Arc, Mutex},
@@ -14,7 +15,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use rumurule_core::{config, Entry, PingKind, PingMode, Settings, SplitMode};
+use rumurule_core::{config, Entry, PingKind, PingMode};
 
 use super::{profiles::Profiles, settings::SettingsStore};
 
@@ -71,10 +72,8 @@ struct CheckProgress {
 pub async fn check_servers(
     app: AppHandle,
     profiles: State<'_, Profiles>,
-    settings: State<'_, SettingsStore>,
     stored: State<'_, ServerChecks>,
 ) -> Result<Vec<ServerCheck>, String> {
-    let settings = settings.snapshot();
     let entries = profiles.entries();
     let total = entries.len();
     if total == 0 {
@@ -83,7 +82,7 @@ pub async fn check_servers(
     }
 
     let binary = crate::xray::binary_path(&app)?;
-    let dir = probe_dir(&app);
+    let dir = Arc::new(probe_dir(&app)?);
     let queue = Arc::new(Mutex::new(entries.into_iter().collect::<VecDeque<_>>()));
     let done = Arc::new(Mutex::new(Vec::<ServerCheck>::new()));
 
@@ -94,12 +93,11 @@ pub async fn check_servers(
         let queue = Arc::clone(&queue);
         let done = Arc::clone(&done);
         let binary = binary.clone();
-        let settings = settings.clone();
-        let dir = dir.clone();
+        let dir = Arc::clone(&dir);
         handles.push(std::thread::spawn(move || loop {
             let entry = queue.lock().expect("queue poisoned").pop_front();
             let Some(entry) = entry else { break };
-            let check = check_entry(&entry, &binary, &settings, &dir);
+            let check = check_entry(&entry, &binary, &dir);
             let mut results = done.lock().expect("checks poisoned");
             results.push(check.clone());
             let _ = app.emit(
@@ -132,17 +130,8 @@ pub fn check_results(stored: State<'_, ServerChecks>) -> Vec<ServerCheck> {
     stored.0.lock().expect("checks poisoned").clone()
 }
 
-/// Probe configs live under the app cache, which Android lets the app write; `std::env::temp_dir()` may point at a shell-only directory there.
-fn probe_dir(app: &AppHandle) -> PathBuf {
-    app.path()
-        .app_cache_dir()
-        .unwrap_or_else(|_| std::env::temp_dir())
-        .join("rumurule")
-        .join("ping")
-}
-
 /// Probe one entry and classify the answer.
-fn check_entry(entry: &Entry, binary: &Path, settings: &Settings, dir: &Path) -> ServerCheck {
+fn check_entry(entry: &Entry, binary: &Path, dir: &Path) -> ServerCheck {
     let result = |state, ms, reason: Option<String>| ServerCheck {
         id: entry.id.clone(),
         state,
@@ -153,14 +142,12 @@ fn check_entry(entry: &Entry, binary: &Path, settings: &Settings, dir: &Path) ->
         return result(CheckState::Dead, None, Some("no address".into()));
     }
 
-    let mut base = entry
+    // Health means "the server carries traffic", so the probe ignores split rules in every mode: unlike the real connection it runs through the proxy path that is being checked.
+    let base = entry
         .config
         .clone()
         .unwrap_or_else(|| config::build_config(&entry.profile));
-    // Bypass is what this check exists for: the real list decides what leaves the tunnel; "Only" would send a foreign probe direct and say nothing about the server.
-    if settings.split.mode == SplitMode::Bypass {
-        config::apply_split(&mut base, &settings.split);
-    }
+    let base = config::proxy_config(&base);
 
     let port = match free_port() {
         Ok(port) => port,
@@ -256,6 +243,9 @@ pub async fn ping_entry(
         .ok_or_else(|| format!("unknown profile {id}"))?;
     let settings = settings.snapshot();
 
+    if entry.profile.protocol == "hysteria" && settings.ping_kind != PingKind::Icmp {
+        return Err("Hysteria is UDP-based; use ICMP or skip this probe".into());
+    }
     if entry.profile.server.is_empty() {
         return Err("server has no address".into());
     }
@@ -267,7 +257,7 @@ pub async fn ping_entry(
         PingKind::Proxy => Some(crate::xray::binary_path(&app)?),
         PingKind::Tcp | PingKind::Icmp => None,
     };
-    let dir = probe_dir(&app);
+    let dir = probe_dir(&app)?;
 
     tauri::async_runtime::spawn_blocking(move || match settings.ping_kind {
         PingKind::Tcp => probe_tcp(&entry.profile.server, entry.profile.port),
@@ -350,6 +340,7 @@ fn probe_proxy(
         .config
         .clone()
         .unwrap_or_else(|| config::build_config(&entry.profile));
+    let base = config::proxy_config(&base);
     let port = free_port()?;
     let _guard = Probe::start(&binary, &base, port, dir)?;
 
@@ -433,10 +424,16 @@ struct Probe {
 
 impl Probe {
     fn start(binary: &Path, base: &Value, port: u16, dir: &Path) -> Result<Self, String> {
-        fs::create_dir_all(dir).map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
         let config = dir.join(format!("ping-{}-{port}.json", std::process::id()));
         let body = serde_json::to_vec(&probe_config(base, port)).map_err(|e| e.to_string())?;
-        fs::write(&config, body).map_err(|error| format!("cannot write {}: {error}", config.display()))?;
+        let _ = fs::remove_file(&config);
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true).mode(0o600);
+        let mut file = options
+            .open(&config)
+            .map_err(|error| format!("cannot write {}: {error}", config.display()))?;
+        std::io::Write::write_all(&mut file, &body)
+            .map_err(|error| format!("cannot write {}: {error}", config.display()))?;
 
         let mut command = Command::new(binary);
         command
@@ -476,6 +473,32 @@ impl Drop for Probe {
         let _ = self.child.wait();
         let _ = fs::remove_file(&self.config);
     }
+}
+
+/// Private per-user directory for throwaway probe configs, which carry the same credentials as the real config.
+/// Android keeps it under the app cache because `temp_dir()` can point at a shell-only directory there.
+fn probe_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let uid = unsafe { libc::geteuid() };
+    let base = app
+        .path()
+        .app_cache_dir()
+        .unwrap_or_else(|_| std::env::temp_dir())
+        .join("rumurule");
+    for dir in [&base, &base.join("ping")] {
+        match fs::create_dir(dir) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(format!("cannot create {}: {error}", dir.display())),
+        }
+        let metadata = fs::symlink_metadata(dir)
+            .map_err(|error| format!("cannot inspect {}: {error}", dir.display()))?;
+        if !metadata.file_type().is_dir() || metadata.uid() != uid {
+            return Err(format!("{} is not a private directory owned by this user", dir.display()));
+        }
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
+            .map_err(|error| format!("cannot protect {}: {error}", dir.display()))?;
+    }
+    Ok(base.join("ping"))
 }
 
 /// Clone the entry config but expose a single ephemeral SOCKS inbound.

@@ -1,10 +1,12 @@
 // First run: install the helper and the polkit rule once, so later connects ask for no password.
 
 import { invoke } from "./api.js";
+import { restoreFocus, trapTab } from "./focus.js";
 import { t } from "./i18n.js";
 import { appendLog } from "./log.js";
 
 const root = document.querySelector("#welcome");
+const card = root?.querySelector(".welcome-card") ?? null;
 const setup = document.querySelector("#welcome-setup");
 const later = document.querySelector("#welcome-later");
 const status = document.querySelector("#welcome-status");
@@ -16,6 +18,7 @@ let statusKey = null;
 let statusVars = null;
 let busy = false;
 let installed = false;
+let previousFocus = null;
 
 function setStatus(key, tone = "", vars = null) {
   statusKey = key;
@@ -37,6 +40,31 @@ function setBusy(value) {
   setup.textContent = t(value ? "welcome.waiting" : "welcome.setup");
 }
 
+function show() {
+  if (root.hidden) {
+    previousFocus = document.activeElement;
+    root.hidden = false;
+  }
+  // Start at the top on compact screens; focusing the bottom button would scroll the tall card past its title.
+  root.scrollTop = 0;
+  (card || setup).focus({ preventScroll: true });
+}
+
+function close() {
+  const wasOpen = !root.hidden;
+  root.hidden = true;
+  const target = previousFocus;
+  previousFocus = null;
+  restoreFocus(target);
+  if (wasOpen) document.dispatchEvent(new CustomEvent("rumurule:welcome-closed"));
+}
+
+function dismiss() {
+  if (busy) return;
+  localStorage.setItem(KEY, "later");
+  close();
+}
+
 async function runSetup() {
   setBusy(true);
   setStatus("welcome.password");
@@ -48,9 +76,9 @@ async function runSetup() {
     setup.textContent = t("welcome.ready");
     appendLog("setup: privileged helper installed");
     setTimeout(() => {
-      root.hidden = true;
       setBusy(false);
       setStatus("welcome.setup");
+      close();
     }, 1100);
   } catch (error) {
     setStatusRaw(String(error), "error");
@@ -59,13 +87,29 @@ async function runSetup() {
   }
 }
 
+if (root) {
+  setup.addEventListener("click", runSetup);
+  later.addEventListener("click", dismiss);
+  root.addEventListener("click", (event) => {
+    if (event.target === root) dismiss();
+  });
+}
+
+// Window-level so the trap still catches Tab if a click inside the card leaves focus on body.
+window.addEventListener("keydown", (event) => {
+  if (!root || root.hidden) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    dismiss();
+    return;
+  }
+  if (event.key === "Tab") {
+    trapTab(event, card || root);
+  }
+});
+
 export async function initWelcome() {
   if (!root) return;
-  setup.addEventListener("click", runSetup);
-  later.addEventListener("click", () => {
-    localStorage.setItem(KEY, "later");
-    root.hidden = true;
-  });
 
   const skip = localStorage.getItem(KEY);
   if (skip === "done" || skip === "later") return;
@@ -89,7 +133,7 @@ export async function initWelcome() {
       setStatus("welcome.xrayMissing", "error");
     }
   }
-  root.hidden = false;
+  show();
 }
 
 // Settings reopens it even after "later".
@@ -97,7 +141,7 @@ export async function openWelcome() {
   if (!root) return;
   setBusy(false);
   setStatus("welcome.setup");
-  root.hidden = false;
+  show();
   try {
     const state = await invoke("setup_state");
     if (state?.installed && state.userMatches) {

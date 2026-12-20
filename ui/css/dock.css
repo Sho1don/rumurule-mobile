@@ -13,9 +13,7 @@
   max-width: calc(100vw - 2 * var(--pad));
   border-radius: 28px;
   background: var(--md-surface-container-high);
-  box-shadow:
-    0 10px 30px rgb(0 0 0 / 0.32),
-    0 2px 6px rgb(0 0 0 / 0.22);
+  box-shadow: var(--md-shadow-dock);
   /* A horizontal drag on the dock belongs to the capsule, not to the page. */
   touch-action: pan-y;
   user-select: none;
@@ -77,6 +75,10 @@
 
 .tab[aria-selected="true"] {
   color: var(--md-on-surface);
+}
+
+.tab:focus-visible {
+  outline-offset: 2px;
 }
 
 .tab[aria-selected="true"] .tab-icon {

@@ -4,6 +4,7 @@
   display: grid;
   gap: var(--gap);
   min-width: 0;
+  overflow-x: clip;
   padding: var(--pad);
   border-radius: var(--radius);
   background: var(--md-surface-container);
@@ -39,6 +40,9 @@
   font-size: 0.8rem;
   font-weight: 500;
   white-space: nowrap;
+  transition:
+    background-color 180ms var(--md-easing-standard),
+    color 180ms var(--md-easing-standard);
 }
 
 .badge[data-state="online"] {
@@ -48,6 +52,10 @@
 
 .badge[data-state="connecting"] {
   color: var(--md-primary);
+}
+
+.badge[data-state="disconnecting"] {
+  color: var(--md-on-surface-variant);
 }
 
 .badge[data-state="error"] {
@@ -60,7 +68,7 @@
 
 /* Status prints the same state on its card, so the header chip would repeat it; other sections keep the chip. */
 body:has(#view-home[data-active="true"]) #state {
-  opacity: 0;
+  visibility: hidden;
   pointer-events: none;
 }
 
@@ -79,7 +87,7 @@ body:has(#view-home[data-active="true"]) #state {
 /* The text behind an "i" mark, opened by a tap on any screen. */
 .hint-bubble {
   position: fixed;
-  z-index: 40;
+  z-index: 90;
   max-width: min(300px, calc(100vw - 32px));
   padding: 10px 12px;
   border-radius: 12px;
@@ -88,17 +96,16 @@ body:has(#view-home[data-active="true"]) #state {
   font-size: 0.82rem;
   line-height: 1.45;
   text-align: left;
-  box-shadow:
-    0 10px 26px rgb(0 0 0 / 0.35),
-    0 2px 6px rgb(0 0 0 / 0.22);
+  box-shadow: var(--md-shadow-bubble);
 }
 
 .hint {
+  position: relative;
   display: inline-grid;
   place-items: center;
   width: 15px;
   height: 15px;
-  margin-left: 6px;
+  margin-left: 12px;
   border: 1px solid var(--md-outline-variant);
   border-radius: 50%;
   color: var(--md-on-surface-variant);
@@ -107,6 +114,24 @@ body:has(#view-home[data-active="true"]) #state {
   line-height: 1;
   vertical-align: 1px;
   cursor: help;
+}
+
+/* Keep the visual "i" small while giving the pointer a comfortable target. */
+.hint::after {
+  content: "";
+  position: absolute;
+  inset: -15.5px;
+}
+
+.hint:focus-visible {
+  outline: 2px solid var(--md-primary);
+  outline-offset: 2px;
+  border-radius: 50%;
+}
+
+/* Leave room before the count so the enlarged target does not overlap it. */
+.group-toggle .hint {
+  margin-right: 16px;
 }
 
 /* A section folds like a server group: the row eases to zero so the content slides instead of jumping. */
@@ -201,7 +226,7 @@ body:has(#view-home[data-active="true"]) #state {
 
 .popup-trigger:focus-visible {
   outline: 2px solid var(--md-primary);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 
 .popup-label {
@@ -346,7 +371,7 @@ body:not(.keyboard) :focus-visible {
 }
 
 button.text {
-  min-height: 36px;
+  min-height: var(--tap);
   padding: 6px 12px;
   background: transparent;
   color: var(--md-primary);
@@ -360,6 +385,10 @@ button.text.danger {
   button:not(:disabled):hover {
     filter: brightness(1.08);
   }
+}
+
+button:not(:disabled):active {
+  filter: brightness(0.92);
 }
 
 .muted {
@@ -394,9 +423,9 @@ button.text.danger {
   flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px 12px;
+  gap: 6px 8px;
   min-width: 0;
-  padding: 8px 8px 8px clamp(12px, 1.8vw, 16px);
+  padding: 4px 4px 4px clamp(12px, 1.8vw, 16px);
   border-radius: clamp(14px, 2vw, 18px);
   background: var(--md-surface);
   
@@ -499,6 +528,11 @@ button.text.danger {
   white-space: nowrap;
 }
 
+/* Hints inside a title need their enlarged touch target to escape the ellipsis clip. */
+.item-title:has(.hint) {
+  overflow: visible;
+}
+
 .item-meta {
   font-size: 0.78rem;
   color: var(--md-on-surface-variant);
@@ -544,6 +578,7 @@ pre {
   justify-content: space-between;
   gap: 12px;
   min-width: 0;
+  min-height: var(--tap);
 }
 
 .switch .item-main {
@@ -599,7 +634,7 @@ body.mobile .tun-only {
 }
 
 .home-endpoint {
-  margin: 12px 0 0;
+  margin: 22px 0 0;
   font-size: 0.85rem;
   line-height: 1.5;
   text-align: center;
@@ -722,7 +757,7 @@ body.mobile .tun-only {
 .segment {
   position: relative;
   z-index: 1;
-  min-height: calc(var(--tap) - 6px);
+  min-height: var(--tap);
   padding: 0 14px;
   border: 0;
   border-radius: 999px;
@@ -792,7 +827,7 @@ body.mobile .tun-only {
   gap: 6px;
   flex: 1 1 auto;
   min-width: 0;
-  min-height: 36px;
+  min-height: var(--tap);
   padding: 0 6px 0 0;
   border-radius: 10px;
   background: transparent;
@@ -847,7 +882,7 @@ body.mobile .tun-only {
   width: 13px;
   height: 13px;
   margin-right: 2px;
-  color: #f2b90c;
+  color: var(--md-warning);
   vertical-align: -1px;
 }
 
@@ -872,8 +907,8 @@ body.mobile .tun-only {
 
 .group-text {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 3px;
-  justify-items: start;
   min-width: 0;
 }
 
@@ -940,9 +975,9 @@ body.mobile .tun-only {
 .icon-button {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
-  min-height: 0;
+  width: var(--tap);
+  height: var(--tap);
+  min-height: var(--tap);
   padding: 0;
   border-radius: 50%;
   background: transparent;
@@ -950,8 +985,8 @@ body.mobile .tun-only {
 }
 
 .icon-button svg {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
 }
 
 @media (hover: hover) {
@@ -983,7 +1018,7 @@ body.mobile .tun-only {
 
 .ping {
   min-width: 58px;
-  min-height: 0;
+  min-height: var(--tap);
   padding: 4px 8px;
   border-radius: 999px;
   background: transparent;
@@ -1015,41 +1050,32 @@ body.mobile .tun-only {
   z-index: 60;
   display: grid;
   min-width: 176px;
+  max-height: calc(100vh - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 6px;
   border-radius: 14px;
   background: var(--md-surface-container-high);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 35%);
+  box-shadow: var(--md-shadow-menu);
 }
 
 .menu[hidden] {
   display: none;
 }
 
-.menu:not([hidden]) {
-  animation: menu-in 120ms ease;
-}
-
-@keyframes menu-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .menu:not([hidden]) {
-    animation: none;
-  }
-}
-
 .menu-item {
-  min-height: 36px;
+  min-height: var(--tap);
   padding: 6px 12px;
   border-radius: 9px;
   background: transparent;
   color: inherit;
   font-size: 0.9rem;
   text-align: left;
+}
+
+.menu-item:focus-visible {
+  outline-offset: -2px;
 }
 
 @media (hover: hover) {
@@ -1099,24 +1125,6 @@ body.mobile .tun-only {
   height: 20px;
 }
 
-.menu-choices:not([hidden]) {
-  transform-origin: top center;
-  animation: menu-pop 240ms cubic-bezier(0.2, 1.25, 0.35, 1);
-}
-
-@keyframes menu-pop {
-  from {
-    opacity: 0;
-    transform: translateY(-6px) scale(0.94);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .menu-choices:not([hidden]) {
-    animation: none;
-  }
-}
-
 /* Full-window progress while every server is probed; the dimmed list stays put so the page does not jump. */
 .check-overlay {
   position: fixed;
@@ -1125,7 +1133,8 @@ body.mobile .tun-only {
   display: grid;
   place-items: center;
   padding: 20px;
-  background: rgb(0 0 0 / 45%);
+  overflow-y: auto;
+  background: var(--md-scrim);
 }
 
 .check-overlay[hidden] {
@@ -1139,7 +1148,7 @@ body.mobile .tun-only {
   padding: 20px 26px;
   border-radius: 28px;
   background: var(--md-surface-container-high);
-  box-shadow: 0 18px 48px rgb(0 0 0 / 45%);
+  box-shadow: var(--md-shadow-dialog);
 }
 
 /* 38dp shape in a 48dp tonal circle, the M3 default for this component. */
@@ -1189,10 +1198,10 @@ body.mobile .tun-only {
   position: fixed;
   inset: 0;
   z-index: 70;
-  display: grid;
-  place-items: center;
+  display: flex;
   padding: 20px;
-  background: rgb(0 0 0 / 45%);
+  overflow-y: auto;
+  background: var(--md-scrim);
 }
 
 .modal[hidden] {
@@ -1203,10 +1212,11 @@ body.mobile .tun-only {
   display: grid;
   gap: 16px;
   width: min(420px, 100%);
+  margin: auto;
   padding: 20px;
   border-radius: 20px;
   background: var(--md-surface-container-high);
-  box-shadow: 0 18px 48px rgb(0 0 0 / 45%);
+  box-shadow: var(--md-shadow-dialog);
 }
 
 .dialog h2 {
@@ -1221,6 +1231,30 @@ body.mobile .tun-only {
   line-height: 1.5;
 }
 
+.update-status[data-tone="error"] {
+  color: var(--md-error);
+}
+
+.update-progress {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--md-outline-variant);
+}
+
+.update-progress[hidden] {
+  display: none;
+}
+
+.update-progress span {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--md-primary);
+  transition: width 120ms linear;
+}
+
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
@@ -1232,24 +1266,29 @@ body.mobile .tun-only {
   position: fixed;
   inset: 0;
   z-index: 75;
-  display: grid;
-  place-items: center;
+  display: flex;
   padding: 20px;
-  background: rgb(0 0 0 / 55%);
+  overflow-y: auto;
+  background: var(--md-scrim-strong);
 }
 
 .welcome[hidden] {
   display: none;
 }
 
+.welcome-card:focus {
+  outline: none;
+}
+
 .welcome-card {
   display: grid;
   gap: 14px;
   width: min(460px, 100%);
+  margin: auto;
   padding: 26px;
   border-radius: 28px;
   background: var(--md-surface-container-high);
-  box-shadow: 0 22px 60px rgb(0 0 0 / 45%);
+  box-shadow: var(--md-shadow-welcome);
 }
 
 .welcome-mark {
@@ -1319,7 +1358,7 @@ body.mobile .tun-only {
   border-radius: 999px;
   background: var(--md-surface-container-high);
   color: var(--md-on-surface);
-  box-shadow: 0 10px 30px rgb(0 0 0 / 22%);
+  box-shadow: var(--md-shadow-soft);
   font-size: 13px;
   text-align: center;
   opacity: 0;
@@ -1349,7 +1388,7 @@ body.mobile .tun-only {
 .home-body {
   display: grid;
   justify-items: center;
-  gap: 10px;
+  gap: 0;
   padding: 18px 0 22px;
   text-align: center;
 }
@@ -1359,13 +1398,47 @@ body.mobile .tun-only {
   font-weight: 500;
 }
 
+#home-meta {
+  margin-top: 10px;
+}
+
+/* Session block: collapses smoothly when a disconnect finishes. */
+.home-session {
+  display: grid;
+  grid-template-rows: 1fr;
+  width: 100%;
+  min-height: 0;
+  margin-top: 10px;
+  transition:
+    grid-template-rows 280ms var(--md-easing-emphasized),
+    margin-top 280ms var(--md-easing-emphasized);
+}
+
+.home-session[data-open="false"] {
+  grid-template-rows: 0fr;
+  margin-top: 0;
+}
+
+.home-session-inner {
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  min-height: 0;
+  overflow: hidden;
+  transition: opacity 180ms var(--md-easing-standard);
+}
+
+.home-session[data-open="false"] .home-session-inner {
+  opacity: 0;
+}
+
 /* M3 error container: icon, short title, reason and a dismiss action; it stays until the next try. */
 .home-error {
   display: flex;
   gap: 12px;
   align-items: flex-start;
   width: 100%;
-  margin: -6px 0 16px;
+  margin: 4px 0 16px;
   padding: 12px 8px 12px 14px;
   border-radius: var(--radius-field);
   background: var(--md-error-container);
@@ -1406,15 +1479,16 @@ body.mobile .tun-only {
 
 .home-error .icon-button {
   flex: 0 0 auto;
-  width: 32px;
-  height: 32px;
-  margin: -6px 0;
+  width: var(--tap);
+  height: var(--tap);
+  min-height: var(--tap);
+  margin: -10px 0;
   color: inherit;
 }
 
 @media (hover: hover) {
   .home-error .icon-button:hover {
-    background: rgb(0 0 0 / 8%);
+    background: var(--md-state-hover);
   }
 }
 
@@ -1523,10 +1597,29 @@ html[data-motion="reduced"] .home-wave[data-live="true"] .wave-path path {
   letter-spacing: 0.02em;
 }
 
+@keyframes home-leave-out {
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+}
+
+.home-leaving .home-uptime {
+  animation: home-leave-out 220ms var(--md-easing-emphasized) forwards;
+}
+
+.home-body > .home-connect {
+  margin-top: 10px;
+}
+
 .home-connect {
   width: 100%;
   min-height: 56px;
   font-size: 1.05rem;
+  transition:
+    opacity 160ms ease,
+    filter 120ms ease,
+    background-color 120ms ease;
 }
 
 /* Boot overlay: covers the window until the first status round trip, so a half-built page never flashes. */
@@ -1662,7 +1755,7 @@ body.mobile .apps-row {
   position: fixed;
   inset: 0;
   z-index: 69;
-  background: rgb(0 0 0 / 45%);
+  background: var(--md-scrim);
   opacity: 0;
   transition: opacity 300ms ease;
 }
@@ -1679,7 +1772,7 @@ body.mobile .apps-row {
   flex-direction: column;
   overflow: hidden;
   background: var(--md-surface);
-  box-shadow: -24px 0 64px rgb(0 0 0 / 30%);
+  box-shadow: var(--md-shadow-sheet);
   transform: translateX(100%);
   transition: transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
@@ -1783,7 +1876,7 @@ body.mobile .apps-row {
   width: 40px;
   height: 40px;
   border-radius: 13px;
-  color: #fff;
+  color: var(--md-on-accent);
   font-weight: 600;
 }
 
@@ -2064,7 +2157,7 @@ body.mobile .apps-row {
   .segment-pill {
     animation: none;
   }
-}}
+}
 
 /* Provider block above the server list: text, call to action and announcement. */
 .subs-notice-wrap {
@@ -2102,8 +2195,8 @@ body.mobile .apps-row {
 }
 
 .subs-notice[data-color="green"] .subs-notice-button {
-  background: #2e9e5b;
-  color: #ffffff;
+  background: var(--md-success-action);
+  color: var(--md-on-success-action);
 }
 
 .subs-notice[data-color="red"] .subs-notice-button {

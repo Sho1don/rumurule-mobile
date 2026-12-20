@@ -4,14 +4,14 @@ mod headless;
 mod session;
 mod single;
 mod splash;
+mod subscriptions;
 mod system_proxy;
 mod theme;
 #[cfg(desktop)]
 mod tray;
 #[cfg(target_os = "android")]
 mod bridge;
-// The privileged paths live on the desktop; a phone reaches the same ends through the app-local core, so they are unused there.
-#[cfg_attr(mobile, allow(dead_code))]
+#[cfg(desktop)]
 mod tun;
 #[cfg(target_os = "android")]
 mod vpn;
@@ -103,6 +103,7 @@ pub fn run() {
             app.manage(profiles);
             let settings = SettingsStore::open(app.handle()).map_err(std::io::Error::other)?;
             app.manage(settings);
+            subscriptions::spawn(app.handle().clone());
             let proxy = SystemProxy::open(app.handle()).map_err(std::io::Error::other)?;
             app.manage(proxy);
             theme::spawn_watcher(app.handle().clone());
@@ -124,13 +125,16 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             platform,
-            commands::tunnel::core_name,
-            commands::tunnel::profile_from_link,
             commands::tunnel::disconnect,
             commands::tunnel::tunnel_status,
             commands::update::update_check,
+            commands::update::update_download,
+            commands::update::update_install,
+            #[cfg(desktop)]
             commands::tunnel::tun_prereqs,
+            #[cfg(desktop)]
             commands::tunnel::helper_install,
+            #[cfg(desktop)]
             commands::tunnel::setup_state,
             #[cfg(target_os = "android")]
             commands::tile::tile_prepare,
@@ -144,6 +148,7 @@ pub fn run() {
             commands::profiles::subscriptions_list,
             commands::profiles::subscription_add,
             commands::profiles::subscription_refresh,
+            commands::profiles::subscriptions_refresh_all,
             commands::profiles::subscription_rename,
             commands::profiles::subscription_remove,
             commands::profiles::connect_entry,
@@ -154,9 +159,12 @@ pub fn run() {
             commands::settings::settings_set_hwid,
             commands::settings::settings_set_show_address,
             commands::settings::settings_set_developer,
+            commands::settings::settings_set_auto_refresh,
+            #[cfg(desktop)]
             commands::settings::settings_set_system_proxy,
             commands::settings::settings_set_ping,
             commands::settings::settings_set_split,
+            #[cfg(desktop)]
             commands::settings::settings_set_tunnel_mode,
             commands::settings::settings_reset_hwid,
             commands::settings::settings_set_apps,

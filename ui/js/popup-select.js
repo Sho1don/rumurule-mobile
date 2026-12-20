@@ -25,7 +25,7 @@ export function initPopupSelect(select) {
 
   trigger.addEventListener("click", () => {
     if (trigger.getAttribute("aria-expanded") === "true") {
-      closeMenu();
+      closeMenu({ restoreFocus: true });
       return;
     }
     trigger.setAttribute("aria-expanded", "true");
@@ -53,14 +53,18 @@ export function initPopupSelect(select) {
 
   // Arrow keys walk the list the way a native select would.
   trigger.addEventListener("keydown", (event) => {
-    const step =
-      event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
-    if (!step) return;
-    event.preventDefault();
     const options = [...select.options];
-    const index = options.findIndex((option) => option.value === select.value);
-    const next = options[(index + step + options.length) % options.length];
-    select.value = next.value;
+    if (!options.length) return;
+    let index = options.findIndex((option) => option.value === select.value);
+    if (index < 0) index = 0;
+    let next = -1;
+    if (event.key === "ArrowDown") next = (index + 1) % options.length;
+    else if (event.key === "ArrowUp") next = (index - 1 + options.length) % options.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = options.length - 1;
+    if (next < 0) return;
+    event.preventDefault();
+    select.value = options[next].value;
     select.dispatchEvent(new Event("change", { bubbles: true }));
     entry.sync();
   });
